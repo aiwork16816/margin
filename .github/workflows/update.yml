@@ -1,0 +1,40 @@
+name: 更新保證金資料
+
+on:
+  schedule:
+    # GitHub 用 UTC 時間；以下為台灣時間 週一～五 08:00、15:00、18:00、21:00
+    - cron: "0 0,7,10,13 * * 1-5"
+  workflow_dispatch: # 可在 GitHub 網頁 Actions 頁面手動按「Run workflow」
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-margin
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 抓取最新保證金
+        run: python update_margin.py
+
+      - name: 存檔並發布
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data.json docs/index.html
+          if git diff --cached --quiet; then
+            echo "資料沒有變動"
+          else
+            git commit -m "更新保證金資料 $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
+            git push
+          fi

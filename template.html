@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>期貨保證金查詢</title>
+<meta name="theme-color" content="#1f6feb">
+<!--__PWA_HEAD__-->
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #1f6feb; --accent-soft: #e8f0fe; --warn: #b45309; --warn-bg: #fff7ed;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1218; --card: #171b23; --text: #e6e9ef; --muted: #9aa3b2; --line: #2a303c;
+            --accent: #5b9dff; --accent-soft: #1c2a44; --warn: #f0b46a; --warn-bg: #2a2117; }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px;
+          padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .meta b { color: var(--text); font-weight: 600; }
+  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 8px 12px; margin-top: 12px; font-size: 13px; }
+
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .update { text-align: right; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; font-size: 15px; font-weight: 600;
+         border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; font-family: inherit; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: .65; cursor: progress; }
+  .spin { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff;
+          border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status { font-size: 12.5px; color: var(--muted); margin-top: 6px; max-width: 360px; }
+  .status.ok { color: #15803d; }
+  .status.err { color: #dc2626; }
+  @media (prefers-color-scheme: dark) { .status.ok { color: #4ade80; } .status.err { color: #f87171; } }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0 12px; }
+  .search { flex: 1 1 320px; }
+  .search input { width: 100%; padding: 11px 14px; font-size: 16px; border: 1px solid var(--line);
+                  border-radius: 10px; background: var(--card); color: var(--text); outline: none; font-family: inherit; }
+  .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .lots { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+  .lots input { width: 70px; padding: 9px 8px; border: 1px solid var(--line); border-radius: 8px;
+                background: var(--card); color: var(--text); font-size: 16px; text-align: right; }
+
+  .range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; }
+  .range-title { color: var(--muted); }
+  .range select, .range input, .sortsel { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+         background: var(--card); color: var(--text); font-size: 16px; font-family: inherit; }
+  .range input { width: 170px; text-align: right; }
+  .range input:focus, .range select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .dash { color: var(--muted); }
+  .hint { color: var(--muted); font-size: 12px; }
+  .btn-link { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 14px; padding: 4px 6px; font-family: inherit; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px;
+          padding: 5px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; font-family: inherit; }
+  .chip .n { color: var(--muted); margin-left: 4px; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip.on .n { color: rgba(255,255,255,.8); }
+  .countbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 8px; }
+  .count { color: var(--muted); font-size: 13px; margin: 0; }
+  .sortsel { display: none; font-size: 14px; padding: 6px 8px; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card);
+       cursor: pointer; user-select: none; }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  th .arrow { font-size: 10px; margin-left: 3px; }
+  tbody tr:hover { background: var(--accent-soft); }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.under { white-space: normal; min-width: 140px; max-width: 240px; }
+  .name { font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--accent-soft);
+         color: var(--accent); margin-left: 6px; vertical-align: 1px; }
+  .init { font-weight: 700; }
+  mark { background: #ffe58a; color: inherit; border-radius: 2px; padding: 0 1px; }
+  @media (prefers-color-scheme: dark) { mark { background: #6b5a12; } }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  .notes { color: var(--muted); font-size: 12.5px; margin-top: 16px; line-height: 1.7; }
+  .notes a { color: var(--accent); }
+
+  /* ---------- 手機版：表格改成卡片 ---------- */
+  @media (max-width: 720px) {
+    .wrap { padding-top: max(14px, env(safe-area-inset-top)); }
+    h1 { font-size: 20px; }
+    .top { flex-wrap: nowrap; }
+    .update { flex: none; }
+    .btn { padding: 8px 14px; font-size: 14px; }
+    .status { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); max-width: none;
+              background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+              box-shadow: 0 6px 24px rgba(0,0,0,.15); text-align: left; z-index: 10; }
+    .status:empty { display: none; }
+    .controls { margin-top: 14px; }
+    .search { flex-basis: 100%; }
+    .range { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    .top > div:first-child { min-width: 0; }
+    .range-title, .range select { grid-column: 1 / -1; }
+    .range input { width: 100%; }
+    .range .hint, .range .btn-link { grid-column: 1 / -1; justify-self: start; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .sortsel { display: block; }
+
+    .card { background: none; border: 0; overflow: visible; }
+    thead { display: none; }
+    table, tbody { display: block; }
+    tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+               grid-template-areas: "name name init" "under under level" "maint clear price";
+               gap: 4px 10px; background: var(--card);
+               border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
+    tbody tr:hover { background: var(--card); }
+    td { display: block; padding: 0; border: 0 !important; white-space: normal; min-width: 0; max-width: none; text-align: left !important; }
+    td.c-name  { grid-area: name; }
+    td.c-init  { grid-area: init; text-align: right !important; font-size: 18px; }
+    td.c-under { grid-area: under; }
+    td.c-level { grid-area: level; text-align: right !important; color: var(--muted); font-size: 13px; align-self: end; }
+    td.c-maint { grid-area: maint; }
+    td.c-clear { grid-area: clear; }
+    td.c-price { grid-area: price; text-align: right !important; }
+    td.c-maint, td.c-clear, td.c-price { font-size: 14px; border-top: 1px dashed var(--line) !important; padding-top: 6px; margin-top: 4px; }
+    td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
+    td.c-level:empty, td.c-under:empty { display: none; }
+    td.c-price:empty { visibility: hidden; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>期貨保證金查詢</h1>
+      <div class="meta" id="meta"></div>
+    </div>
+    <div class="update">
+      <button class="btn" id="updateBtn" type="button"><span class="spin" hidden></span><span class="label">更新資料</span></button>
+      <div class="status" id="status"></div>
+    </div>
+  </div>
+  <div id="warnings"></div>
+
+  <div class="controls">
+    <div class="search">
+      <input id="q" type="search" enterkeyhint="search" placeholder="商品名稱、股票代號或契約代號，例如：小台、2330、台積電">
+    </div>
+    <label class="lots">口數 <input id="lots" type="number" inputmode="numeric" min="1" value="1"></label>
+  </div>
+  <div class="range">
+    <span class="range-title">保證金區間</span>
+    <select id="field">
+      <option value="init">原始保證金</option>
+      <option value="maint">維持保證金</option>
+      <option value="clear">結算保證金</option>
+    </select>
+    <input id="min" type="text" inputmode="numeric" placeholder="最低，例如 20000">
+    <span class="dash">～</span>
+    <input id="max" type="text" inputmode="numeric" placeholder="最高，例如 15萬">
+    <button class="btn-link" id="clearRange" type="button" hidden>清除區間</button>
+    <span class="hint">可只填一邊；金額含口數</span>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="countbar">
+    <p class="count" id="count"></p>
+    <select class="sortsel" id="sortsel" aria-label="排序">
+      <option value="">預設排序</option>
+      <option value="init:1">原始保證金 低→高</option>
+      <option value="init:-1">原始保證金 高→低</option>
+      <option value="maint:1">維持保證金 低→高</option>
+      <option value="price:-1">股價 高→低</option>
+      <option value="name:1">名稱</option>
+    </select>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr id="head"></tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>找不到符合的商品</div>
+  </div>
+
+  <div class="notes">
+    ・保證金金額單位為新臺幣元（黃金期貨、匯率期貨等以其契約計價幣別為準，請以期交所公告為準）。<br>
+    ・個股期貨保證金：期交所只公告「比例」，本頁以 <b>標的收盤價 × 契約股數（一般 2,000 股、小型 100 股）× 比例</b> 估算金額，
+      除權息調整後的契約股數可能不同，實際以期貨商計算為準。<br>
+    ・選擇權列出的是風險保證金 A / B / C 值，不是單口權利金。<br>
+    ・資料來源：<a href="https://www.taifex.com.tw/cht/5/indexMarging" target="_blank" rel="noopener">臺灣期貨交易所</a>、證交所、櫃買中心 OpenAPI。
+    <span id="modeNote"></span>
+  </div>
+</div>
+
+<script>
+// local：電腦本機版（資料內嵌，更新靠 server.py）；web：GitHub Pages 手機版（讀 data.json）
+const MODE = /*__MODE__*/"local";
+let DATA = /*__DATA__*/null;
+const CATS = ["全部", "股價指數", "個股期貨", "ETF期貨", "商品", "匯率", "利率"];
+const ALIASES = {
+  "大台": "臺股期貨", "台指期": "臺股期貨", "tx": "臺股期貨",
+  "小台": "小型臺指", "小台指": "小型臺指", "mtx": "小型臺指",
+  "微台": "微型臺指期貨", "微台指": "微型臺指期貨", "tmf": "微型臺指期貨",
+  "電子期": "電子期貨", "金融期": "金融期貨",
+};
+
+const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null };
+const $ = id => document.getElementById(id);
+const fmt = n => n == null ? "—" : Math.round(n).toLocaleString("zh-TW");
+const pct = n => n == null ? "" : n.toFixed(2) + "%";
+const norm = s => (s || "").toLowerCase().replace(/台/g, "臺").replace(/\s+/g, "");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const parseAmt = s => {
+  const t = String(s || "").replace(/[,，\s元]/g, "");
+  if (!t) return null;
+  const m = t.match(/^(\d+(?:\.\d+)?)(萬)?$/);
+  return m ? parseFloat(m[1]) * (m[2] ? 10000 : 1) : NaN;
+};
+
+function highlight(text, terms) {
+  const src = String(text ?? "");
+  if (!terms.length || !src) return esc(src);
+  const n = norm(src);
+  if (src.length !== n.length) return esc(src); // 有空白時不標記，避免錯位
+  const marks = new Array(src.length).fill(false);
+  for (const t of terms) {
+    let i = n.indexOf(t);
+    while (t && i >= 0) { for (let k = i; k < i + t.length; k++) marks[k] = true; i = n.indexOf(t, i + 1); }
+  }
+  let html = "", open = false;
+  for (let k = 0; k < src.length; k++) {
+    if (marks[k] && !open) { html += "<mark>"; open = true; }
+    if (!marks[k] && open) { html += "</mark>"; open = false; }
+    html += esc(src[k]);
+  }
+  return html + (open ? "</mark>" : "");
+}
+
+const COLS = [
+  { key: "name", label: "商品", get: r => r.name },
+  { key: "ucode", label: "標的", get: r => r.ucode },
+  { key: "level", label: "級距", get: r => r.level },
+  { key: "price", label: "標的收盤價", num: true, get: r => r.price },
+  { key: "init", label: "原始保證金", num: true, get: r => r.init },
+  { key: "maint", label: "維持保證金", num: true, get: r => r.maint },
+  { key: "clear", label: "結算保證金", num: true, get: r => r.clear },
+];
+
+function searchTerms() {
+  const raw = state.q.trim();
+  if (!raw) return [];
+  return raw.split(/\s+/).map(t => norm(ALIASES[t.toLowerCase()] || ALIASES[t] || t));
+}
+
+function score(r, terms) {
+  let s = 0;
+  for (const t of terms) {
+    if (norm(r.ucode) === t || norm(r.code) === t || norm(r.name) === t) s += 10;
+    if (norm(r.name).startsWith(t)) s += 3;
+  }
+  return s;
+}
+
+function filtered() {
+  const terms = searchTerms();
+  const L = Math.max(1, state.lots | 0);
+  let rows = DATA.rows.filter(r => state.cat === "全部" || r.cat === state.cat);
+  if (state.min != null || state.max != null) {
+    rows = rows.filter(r => {
+      const v = r[state.field];
+      if (v == null) return false;
+      const t = v * L;
+      return (state.min == null || t >= state.min) && (state.max == null || t <= state.max);
+    });
+  }
+  if (terms.length) {
+    rows = rows.filter(r => {
+      const hay = norm([r.name, r.code, r.ucode, r.uname, r.cat, r.level].join(" "));
+      return terms.every(t => hay.includes(t));
+    });
+    rows.sort((a, b) => score(b, terms) - score(a, terms));
+  }
+  if (state.sort) {
+    const col = COLS.find(c => c.key === state.sort);
+    rows = [...rows].sort((a, b) => {
+      const x = col.get(a), y = col.get(b);
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return (col.num ? x - y : String(x).localeCompare(String(y), "zh-Hant")) * state.dir;
+    });
+  }
+  return { rows, terms };
+}
+
+function renderHead() {
+  $("head").innerHTML = COLS.map(c => {
+    const arrow = state.sort === c.key ? `<span class="arrow">${state.dir > 0 ? "▲" : "▼"}</span>` : "";
+    return `<th class="${c.num ? "num" : ""}" data-key="${c.key}">${c.label}${arrow}</th>`;
+  }).join("");
+  const v = state.sort ? `${state.sort}:${state.dir}` : "";
+  const sel = $("sortsel");
+  sel.value = [...sel.options].some(o => o.value === v) ? v : "";
+}
+
+function renderChips() {
+  const counts = { "全部": DATA.rows.length };
+  for (const r of DATA.rows) counts[r.cat] = (counts[r.cat] || 0) + 1;
+  $("chips").innerHTML = CATS.filter(c => counts[c]).map(c =>
+    `<button class="chip ${state.cat === c ? "on" : ""}" data-cat="${c}">${c}<span class="n">${counts[c]}</span></button>`
+  ).join("");
+}
+
+function render() {
+  const { rows, terms } = filtered();
+  const L = Math.max(1, state.lots | 0);
+  const fieldName = { init: "原始", maint: "維持", clear: "結算" }[state.field];
+  const rangeTxt = state.min != null || state.max != null
+    ? `・${fieldName} ${state.min != null ? fmt(state.min) : "不限"}～${state.max != null ? fmt(state.max) : "不限"}` : "";
+  $("count").textContent = `${rows.length} 筆` + rangeTxt + (L > 1 ? `・×${L} 口` : "");
+  $("empty").hidden = rows.length > 0;
+  $("body").innerHTML = rows.map(r => {
+    const tag = r.kind === "選擇權" ? '<span class="tag">選擇權</span>' : "";
+    const code = r.code ? `<div class="sub">${highlight(r.code, terms)}・${esc(r.cat)}</div>` : `<div class="sub">${esc(r.cat)}</div>`;
+    const under = r.ucode ? `${highlight(r.ucode, terms)}<div class="sub">${highlight(r.uname, terms)}</div>` : "";
+    const rate = v => r.cat === "個股期貨" ? `<div class="sub">${pct(v)}</div>` : "";
+    const m = v => v == null ? null : v * L;
+    const price = r.price != null ? `${r.price.toLocaleString("zh-TW")}<div class="sub">${r.shares.toLocaleString()} 股/口</div>` : "";
+    return `<tr>
+      <td class="c-name"><span class="name">${highlight(r.name, terms)}</span>${tag}${code}</td>
+      <td class="c-under under">${under}</td>
+      <td class="c-level">${esc(r.level)}</td>
+      <td class="c-price num" data-label="標的收盤價">${price}</td>
+      <td class="c-init num init" data-label="原始保證金">${fmt(m(r.init))}${rate(r.rinit)}</td>
+      <td class="c-maint num" data-label="維持">${fmt(m(r.maint))}${rate(r.rmaint)}</td>
+      <td class="c-clear num" data-label="結算">${fmt(m(r.clear))}${rate(r.rclear)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderMeta() {
+  const pd = Object.entries(DATA.priceDates || {}).map(([k, v]) => `${k} ${v}`).join("、");
+  $("meta").innerHTML = `保證金日期 <b>${esc(DATA.marginDate)}</b>　・　股價 ${esc(pd || "—")}　・　抓取於 ${esc(DATA.updated)}`;
+  $("warnings").innerHTML = (DATA.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("");
+}
+
+function renderAll() { renderMeta(); renderChips(); renderHead(); render(); }
+
+let statusTimer;
+function setStatus(text, cls, autoHide) {
+  clearTimeout(statusTimer);
+  $("status").textContent = text;
+  $("status").className = "status " + (cls || "");
+  if (autoHide) statusTimer = setTimeout(() => setStatus(""), 5000);
+}
+
+async function fetchWebData() {
+  const res = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
+  if (!res.ok) throw new Error("讀取資料失敗（" + res.status + "）");
+  return res.json();
+}
+
+async function doUpdate() {
+  if (MODE === "local" && location.protocol === "file:") {
+    setStatus("目前是直接開檔，無法更新。請雙擊資料夾裡的「啟動保證金查詢.bat」開啟本頁，再按更新。", "err");
+    return;
+  }
+  const btn = $("updateBtn");
+  btn.disabled = true;
+  btn.querySelector(".spin").hidden = false;
+  btn.querySelector(".label").textContent = "更新中…";
+  setStatus(MODE === "web" ? "正在讀取雲端最新資料…" : "正在從期交所、證交所、櫃買抓資料，約需 10～30 秒");
+  try {
+    const before = DATA ? DATA.updated : "";
+    if (MODE === "web") {
+      DATA = await fetchWebData();
+    } else {
+      const res = await fetch("/api/update", { method: "POST" });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error || res.statusText);
+      DATA = j.data;
+    }
+    renderAll();
+    const note = before === DATA.updated ? "已是最新" : `資料抓取於 ${DATA.updated}`;
+    setStatus(`更新完成，共 ${DATA.rows.length} 筆（${note}）`, "ok", true);
+  } catch (e) {
+    const offline = String(e.message).includes("fetch") || String(e.message).includes("Load failed");
+    setStatus(offline ? (MODE === "web" ? "連不上網路，目前顯示的是上次的資料。" : "連不到本機伺服器，請確認「啟動保證金查詢.bat」的視窗還開著。") : String(e.message), "err", MODE === "web");
+  } finally {
+    btn.disabled = false;
+    btn.querySelector(".spin").hidden = true;
+    btn.querySelector(".label").textContent = "更新資料";
+  }
+}
+
+function bindEvents() {
+  $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
+  $("q").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
+  $("lots").addEventListener("input", e => { state.lots = +e.target.value || 1; render(); });
+  const onRange = () => {
+    let a = parseAmt($("min").value), b = parseAmt($("max").value);
+    $("min").style.borderColor = Number.isNaN(a) ? "#dc2626" : "";
+    $("max").style.borderColor = Number.isNaN(b) ? "#dc2626" : "";
+    if (Number.isNaN(a)) a = null;
+    if (Number.isNaN(b)) b = null;
+    if (a != null && b != null && a > b) [a, b] = [b, a];
+    state.min = a; state.max = b; state.field = $("field").value;
+    $("clearRange").hidden = a == null && b == null;
+    render();
+  };
+  $("min").addEventListener("input", onRange);
+  $("max").addEventListener("input", onRange);
+  $("field").addEventListener("change", onRange);
+  $("clearRange").addEventListener("click", () => { $("min").value = ""; $("max").value = ""; onRange(); });
+  $("updateBtn").addEventListener("click", doUpdate);
+  $("chips").addEventListener("click", e => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    state.cat = b.dataset.cat; renderChips(); render();
+  });
+  $("head").addEventListener("click", e => {
+    const th = e.target.closest("th"); if (!th) return;
+    const k = th.dataset.key;
+    if (state.sort === k) { if (state.dir === 1) state.dir = -1; else { state.sort = null; state.dir = 1; } }
+    else { state.sort = k; state.dir = 1; }
+    renderHead(); render();
+  });
+  $("sortsel").addEventListener("change", e => {
+    const [k, d] = e.target.value.split(":");
+    state.sort = k || null; state.dir = +d || 1;
+    renderHead(); render();
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); $("q").select(); }
+    if (e.key === "Escape") { $("q").value = ""; state.q = ""; render(); }
+  });
+}
+
+async function init() {
+  $("modeNote").textContent = MODE === "web"
+    ? "雲端資料於交易日自動更新，按「更新資料」可讀取最新一版。"
+    : "用「啟動保證金查詢.bat」開啟本頁，即可用右上角「更新資料」按鈕抓最新資料。";
+  bindEvents();
+
+  if (MODE === "web") {
+    $("meta").textContent = "資料載入中…";
+    try { DATA = await fetchWebData(); }
+    catch (e) { $("meta").textContent = "無法載入資料，請確認網路後重新整理。"; return; }
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+  if (!DATA) {
+    $("meta").innerHTML = "尚無資料，請先執行「啟動保證金查詢.bat」或 <code>python update_margin.py</code>。";
+    return;
+  }
+
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h) { $("q").value = h; state.q = h; }
+  renderAll();
+}
+init();
+</script>
+</body>
+</html>
