@@ -90,6 +90,31 @@
   .notes { color: var(--muted); font-size: 12.5px; margin-top: 16px; line-height: 1.7; }
   .notes a { color: var(--accent); }
 
+  /* ---------- 保證金說明 ---------- */
+  .guide { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 16px; }
+  .guide summary { cursor: pointer; padding: 12px 16px; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
+  .guide summary::-webkit-details-marker { display: none; }
+  .guide summary::before { content: "ⓘ"; color: var(--accent); font-size: 17px; }
+  .guide summary::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .2s; }
+  .guide:not([open]) summary::after { transform: rotate(-90deg); }
+  .guide-body { padding: 0 16px 14px; }
+  .g-cards { display: grid; grid-template-columns: 1.15fr 1.15fr .8fr; gap: 10px; }
+  .g-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .g-card.first { border-color: var(--accent); background: var(--accent-soft); }
+  .g-card.muted { opacity: .75; }
+  .g-step { font-size: 12px; color: var(--accent); font-weight: 700; }
+  .g-card.muted .g-step { color: var(--muted); }
+  .g-title { font-size: 16px; font-weight: 700; margin: 2px 0 4px; }
+  .g-card p { margin: 0; font-size: 13.5px; line-height: 1.65; }
+  .g-example { margin-top: 10px; font-size: 13.5px; line-height: 1.8; background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+  .g-example:empty { display: none; }
+  .g-example b { font-variant-numeric: tabular-nums; }
+  .g-tip { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+  th[title] { text-decoration: underline dotted; text-underline-offset: 3px; }
+  @media (max-width: 720px) {
+    .g-cards { grid-template-columns: 1fr; }
+  }
+
   /* ---------- 手機版：表格改成卡片 ---------- */
   @media (max-width: 720px) {
     .wrap { padding-top: max(14px, env(safe-area-inset-top)); }
@@ -148,6 +173,34 @@
     </div>
   </div>
   <div id="warnings"></div>
+
+  <details class="guide" id="guide" open>
+    <summary>保證金怎麼看？先看「原始保證金」</summary>
+    <div class="guide-body">
+      <div class="g-cards">
+        <div class="g-card first">
+          <div class="g-step">① 先看這個</div>
+          <div class="g-title">原始保證金</div>
+          <p><b>要下單進場，帳戶裡至少要有這麼多錢。</b>決定你「做不做得起」這口單，挑商品時看這個就對了。</p>
+        </div>
+        <div class="g-card">
+          <div class="g-step">② 再看這個</div>
+          <div class="g-title">維持保證金</div>
+          <p><b>持倉期間帳戶權益數的最低底線。</b>虧損讓權益數跌破它，期貨商會發出<b>追繳通知</b>，要你補錢補回到「原始保證金」的水準；不補又繼續虧，可能被強制平倉（砍倉）。</p>
+        </div>
+        <div class="g-card muted">
+          <div class="g-step">參考就好</div>
+          <div class="g-title">結算保證金</div>
+          <p>期貨商繳給期交所結算單位的金額，<b>一般投資人不用管</b>。</p>
+        </div>
+      </div>
+      <div class="g-example" id="guideExample"></div>
+      <p class="g-tip">
+        建議：帳戶準備的錢<b>不要剛好等於原始保證金</b>，多留一些緩衝，否則小小波動就可能被追繳。
+        各家期貨商的追繳與砍倉規則（例如風險指標低於多少會被代為沖銷）略有不同，請以你的期貨商為準。本頁僅為資訊整理，不構成投資建議。
+      </p>
+    </div>
+  </details>
 
   <div class="controls">
     <div class="search">
@@ -248,10 +301,23 @@ const COLS = [
   { key: "ucode", label: "標的", get: r => r.ucode },
   { key: "level", label: "級距", get: r => r.level },
   { key: "price", label: "標的收盤價", num: true, get: r => r.price },
-  { key: "init", label: "原始保證金", num: true, get: r => r.init },
-  { key: "maint", label: "維持保證金", num: true, get: r => r.maint },
-  { key: "clear", label: "結算保證金", num: true, get: r => r.clear },
+  { key: "init", label: "原始保證金", num: true, get: r => r.init,
+    tip: "進場下單時，帳戶至少要有的金額（先看這個）" },
+  { key: "maint", label: "維持保證金", num: true, get: r => r.maint,
+    tip: "持倉時帳戶權益數的底線，跌破會被追繳" },
+  { key: "clear", label: "結算保證金", num: true, get: r => r.clear,
+    tip: "期貨商繳給結算單位的金額，一般投資人不用管" },
 ];
+
+function renderGuideExample() {
+  const r = DATA.rows.find(x => x.name === "小型臺指");
+  if (!r || r.init == null || r.maint == null) { $("guideExample").innerHTML = ""; return; }
+  const gap = r.init - r.maint;
+  $("guideExample").innerHTML =
+    `<b>舉例｜小台（小型臺指）</b>：原始保證金 <b>${fmt(r.init)}</b> 元、維持保證金 <b>${fmt(r.maint)}</b> 元。<br>` +
+    `帳戶剛好放 ${fmt(r.init)} 元進場的話，只要虧損超過 <b>${fmt(gap)}</b> 元` +
+    `（小台每點 50 元，約 <b>${fmt(gap / 50)}</b> 點），權益數就會跌破維持保證金而收到追繳通知。`;
+}
 
 function searchTerms() {
   const raw = state.q.trim();
@@ -303,7 +369,8 @@ function filtered() {
 function renderHead() {
   $("head").innerHTML = COLS.map(c => {
     const arrow = state.sort === c.key ? `<span class="arrow">${state.dir > 0 ? "▲" : "▼"}</span>` : "";
-    return `<th class="${c.num ? "num" : ""}" data-key="${c.key}">${c.label}${arrow}</th>`;
+    const tip = c.tip ? ` title="${c.tip}"` : "";
+    return `<th class="${c.num ? "num" : ""}" data-key="${c.key}"${tip}>${c.label}${arrow}</th>`;
   }).join("");
   const v = state.sort ? `${state.sort}:${state.dir}` : "";
   const sel = $("sortsel");
@@ -351,7 +418,7 @@ function renderMeta() {
   $("warnings").innerHTML = (DATA.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("");
 }
 
-function renderAll() { renderMeta(); renderChips(); renderHead(); render(); }
+function renderAll() { renderMeta(); renderGuideExample(); renderChips(); renderHead(); render(); }
 
 let statusTimer;
 function setStatus(text, cls, autoHide) {
@@ -447,6 +514,12 @@ async function init() {
     ? "雲端資料於交易日自動更新，按「更新資料」可讀取最新一版。"
     : "用「啟動保證金查詢.bat」開啟本頁，即可用右上角「更新資料」按鈕抓最新資料。";
   bindEvents();
+
+  // 說明區塊：記住使用者收合與否
+  try { if (localStorage.getItem("guideClosed") === "1") $("guide").open = false; } catch (e) {}
+  $("guide").addEventListener("toggle", () => {
+    try { localStorage.setItem("guideClosed", $("guide").open ? "0" : "1"); } catch (e) {}
+  });
 
   if (MODE === "web") {
     $("meta").textContent = "資料載入中…";
