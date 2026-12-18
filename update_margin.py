@@ -7,11 +7,16 @@
 
 資料來源：
     期交所 https://openapi.taifex.com.tw/  （保證金）
-    證交所 https://openapi.twse.com.tw/    （上市股票收盤價，用來估算個股期貨保證金金額）
-    櫃買   https://www.tpex.org.tw/openapi/ （上櫃股票收盤價）
+    期交所 https://www.taifex.com.tw/cht/3/futDataDown （每日期貨行情：收盤價）
+    證交所、櫃買 OpenAPI （備援：某檔個股期貨沒有期貨價格時，改用現股收盤價）
 """
+import csv
+import io
 import json
+import math
+import re
 import sys
+import urllib.parse
 import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
@@ -38,6 +43,49 @@ TPEX_PRICE = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quot
 # 個股期貨契約單位（股）
 STOCK_FUT_SHARES = 2000
 SMALL_STOCK_FUT_SHARES = 100
+# ETF 期貨契約單位（受益權單位）
+ETF_FUT_UNITS = 10000
+SMALL_ETF_FUT_UNITS = 1000
+
+FUT_CSV = "https://www.taifex.com.tw/cht/3/futDataDown"
+
+# 保證金表的商品名稱 -> (契約代號, 價格每變動 1 的損益金額, 幣別)
+# 出處：期交所各商品契約規格 https://www.taifex.com.tw/cht/2/<代號>（2026-12-19 逐一核對）
+CONTRACTS = {
+    "臺股期貨": ("TX", 200, "元"),
+    "小型臺指": ("MTX", 50, "元"),
+    "客製化小型臺指期貨": ("MXFFX", 50, "元"),
+    "微型臺指期貨": ("TMF", 10, "元"),
+    "臺灣中型100期貨": ("M1F", 10, "元"),
+    "電子期貨": ("TE", 4000, "元"),
+    "小型電子期貨": ("ZEF", 500, "元"),
+    "金融期貨": ("TF", 1000, "元"),
+    "小型金融期貨": ("ZFF", 250, "元"),
+    "非金電期貨": ("XIF", 10, "元"),
+    "櫃買期貨": ("GTF", 4000, "元"),
+    "富櫃200期貨": ("G2F", 50, "元"),
+    "臺灣永續期貨": ("E4F", 100, "元"),
+    "臺灣生技期貨": ("BTF", 50, "元"),
+    "半導體30期貨": ("SOF", 50, "元"),
+    "航運期貨": ("SHF", 1000, "元"),
+    "東證期貨": ("TJF", 200, "元"),
+    "美國道瓊期貨": ("UDF", 20, "元"),
+    "美國標普500期貨": ("SPF", 200, "元"),
+    "美國那斯達克100期貨": ("UNF", 50, "元"),
+    "美國費城半導體期貨": ("SXF", 80, "元"),
+    "英國富時100期貨": ("F1F", 50, "元"),
+    "黃金期貨": ("GDF", 1, "美元"),
+    "臺幣黃金期貨": ("TGF", 10, "元"),
+    "布蘭特原油期貨": ("BRF", 200, "元"),
+    "小型美元兌人民幣期貨": ("RTF", 20000, "人民幣"),
+    "美元兌人民幣期貨": ("RHF", 100000, "人民幣"),
+    "歐元兌美元期貨": ("XEF", 20000, "美元"),
+    "美元兌日圓期貨": ("XJF", 20000, "日圓"),
+    "英鎊兌美元期貨": ("XBF", 20000, "美元"),
+    "澳幣兌美元期貨": ("XAF", 25000, "美元"),
+}
+# 沒有自己的公開報價、改參考其他商品價格的契約
+PRICE_PROXY = {"MXFFX": ("MTX", "參考小型臺指")}
 
 
 def fetch(url):
@@ -65,10 +113,11 @@ def fixed_rows(items, cat, name_key="Contract"):
     rows = []
     for x in items:
         name = x[name_key]
+        code, mult, cur = CONTRACTS.get(name, ("", None, "元"))
         rows.append({
             "cat": cat,
             "kind": "選擇權" if "選擇權" in name else "期貨",
-            "code": "",
+            "code": code, "mult": mult, "cur": cur,
             "name": name,
             "ucode": "",
             "uname": "",
@@ -79,6 +128,84 @@ def fixed_rows(items, cat, name_key="Contract"):
             "date": roc_to_iso(x["Date"]),
         })
     return rows
+
+
+def expired(month, date):
+    """到期月份契約在第三個星期三（最後交易日）當天收盤後就不再適合當參考價。"""
+    y, m, d = map(int, date.split("-"))
+    if month != f"{y}{m:02d}":
+        return month < f"{y}{m:02d}"
+    first = datetime(y, m, 1).weekday()
+    return d >= 1 + (2 - first) % 7 + 14
+
+
+def pick_quotes(records):
+    """records: (日期, 契約, 到期月份, 收盤價, 成交量, 結算價)，只含一般交易時段。
+    取最近交易日、成交量最大的月份契約；當天沒成交就用結算價。"""
+    latest = max((r[0] for r in records if r[1] == "TX"), default=None)
+    groups = {}
+    for date, code, month, close, vol, settle in records:
+        if date == latest and re.fullmatch(r"\d{6}", month) and (close or settle):
+            groups.setdefault(code, []).append((month, close, vol or 0, settle))
+    quotes = {}
+    for code, rows in groups.items():
+        rows = [r for r in rows if not expired(r[0], latest)] or rows
+        month, close, _, settle = min(rows, key=lambda r: (r[1] is None, -r[2], r[0]))
+        quotes[code] = {"price": close or settle, "month": month, "settled": not close}
+    return quotes, latest
+
+
+def load_futures():
+    """期交所每日期貨行情。先用官網下載檔（當天就有），失敗才用 OpenAPI（會晚一天）。"""
+    try:
+        today = datetime.now(timezone(timedelta(hours=8)))
+        form = {"down_type": "1", "commodity_id": "all",
+                "queryStartDate": (today - timedelta(days=14)).strftime("%Y/%m/%d"),
+                "queryEndDate": today.strftime("%Y/%m/%d")}
+        req = urllib.request.Request(FUT_CSV, data=urllib.parse.urlencode(form).encode(),
+                                     headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            text = r.read().decode("cp950", "replace")
+        recs = [(x["交易日期"].strip().replace("/", "-"), x["契約"].strip(), x["到期月份(週別)"].strip(),
+                 num(x["收盤價"]), num(x["成交量"]), num(x["結算價"]))
+                for x in csv.DictReader(io.StringIO(text), restkey="_") if x["交易時段"] == "一般"]
+        quotes, date = pick_quotes(recs)
+        if len(quotes) >= 100:
+            return quotes, date
+    except Exception as e:
+        print("期貨行情下載檔失敗，改用 OpenAPI：", e)
+    recs = [(roc_to_iso(x["Date"]), x["Contract"], x["ContractMonth(Week)"].strip(),
+             num(x["Last"]), num(x["Volume"]), num(x["SettlementPrice"]))
+            for x in fetch(TAIFEX + "DailyMarketReportFut") if x["TradingSession"] == "一般"]
+    return pick_quotes(recs)
+
+
+def decimals(code, price):
+    if code in ("RTF", "RHF", "XEF", "XBF", "XAF"):
+        return 4
+    if price < 50 or code == "XJF":
+        return 2
+    return 1 if price < 5000 else 0
+
+
+def call_prices(row):
+    """以收盤價進場、帳戶剛好放一份原始保證金時，會收到追繳通知的價位 (多單, 空單)。
+
+    權益數 = 原始保證金 + 損益，跌破維持保證金即追繳。
+    固定金額：價差 = (原始 - 維持) / 每點價值
+    個股期貨：維持保證金 = 當時價格 × 股數 × 維持比例，會跟著價格變動，解方程式得
+              多單 P(1-原始)/(1-維持)、空單 P(1+原始)/(1+維持)
+    """
+    p = row["price"]
+    if "rinit" in row:
+        i, m = row["rinit"] / 100, row["rmaint"] / 100
+        lo, hi = p * (1 - i) / (1 - m), p * (1 + i) / (1 + m)
+    else:
+        gap = (row["init"] - row["maint"]) / row["mult"]
+        lo, hi = p - gap, p + gap
+    # 往「較早收到通知」的方向取整，寧可早提醒
+    k = 10 ** decimals(row["code"], p)
+    return math.ceil(round(lo * k, 6)) / k, math.floor(round(hi * k, 6)) / k
 
 
 def load_prices():
@@ -107,7 +234,7 @@ def load_prices():
 
 
 def build(log=print):
-    """抓取全部資料、寫出 data/margin.json 與查詢網頁，回傳資料 dict。"""
+    """抓取全部資料、寫出 docs/data.json 與查詢網頁，回傳資料 dict。"""
     log("抓取期交所保證金資料…")
     rows = []
     rows += fixed_rows(fetch(TAIFEX + "IndexFuturesAndOptionsMargining"), "股價指數")
@@ -118,21 +245,33 @@ def build(log=print):
     for x in fetch(TAIFEX + "SingleStockFuturesETFMargining"):
         rows.append({
             "cat": "ETF期貨", "kind": "期貨",
-            "code": x["Contract"], "name": x["ContractName"],
+            "code": x["Contract"], "name": x["ContractName"], "cur": "元",
+            "mult": SMALL_ETF_FUT_UNITS if x["ContractName"].startswith("小型") else ETF_FUT_UNITS,
             "ucode": x["UnderlyingSecurityCode"], "uname": x["UnderlyingOfSingleStockFutures"],
             "level": "",
             "init": num(x["InitialMargin"]), "maint": num(x["MaintenanceMargin"]), "clear": num(x["ClearingMargin"]),
             "date": roc_to_iso(x["Date"]),
         })
 
-    log("抓取上市櫃收盤價（估算個股期貨保證金用）…")
-    prices, price_dates, errors = load_prices()
+    log("抓取期貨收盤價…")
+    errors, price_dates, quotes = [], {}, {}
+    try:
+        quotes, qdate = load_futures()
+        price_dates["期貨"] = qdate
+    except Exception as e:
+        errors.append(f"期貨收盤價抓取失敗：{e}")
 
     stock = fetch(TAIFEX + "SingleStockFuturesMargining")
+    prices = {}
+    if any(x["Contract"] not in quotes for x in stock):
+        prices, spot_dates, spot_errors = load_prices()
+        price_dates.update(spot_dates)
+        errors += spot_errors
     for x in stock:
         small = x["ContractName"].startswith("小型")
         shares = SMALL_STOCK_FUT_SHARES if small else STOCK_FUT_SHARES
-        price = prices.get(x["UnderlyingSecurityCode"])
+        q = quotes.get(x["Contract"])
+        price = q["price"] if q else prices.get(x["UnderlyingSecurityCode"])
         ri, rm, rc = num(x["InitialMarginRate"]), num(x["MaintenanceMarginRate"]), num(x["ClearingMarginRate"])
 
         def amt(rate):
@@ -144,10 +283,24 @@ def build(log=print):
             "ucode": x["UnderlyingSecurityCode"], "uname": x["UnderlyingOfSingleStockFutures"],
             "level": x["GroupLevel"],
             "rinit": ri, "rmaint": rm, "rclear": rc,
-            "price": price, "shares": shares,
+            "price": price, "mult": shares, "cur": "元",
+            **({} if q or not price else {"note": "現股價"}),
             "init": amt(ri), "maint": amt(rm), "clear": amt(rc),
             "date": roc_to_iso(x["Date"]),
         })
+
+    for r in rows:
+        src, note = PRICE_PROXY.get(r["code"], (r["code"], ""))
+        q = quotes.get(src)
+        if q:
+            r["price"], r["month"] = q["price"], q["month"]
+            note = note or ("結算價" if q["settled"] else "")
+            if note:
+                r["note"] = note
+        if r.get("price") and r["mult"] and r["init"] is not None and r["maint"] is not None:
+            r["callLong"], r["callShort"] = call_prices(r)
+        elif r["kind"] == "期貨" and not r["mult"] and r["cat"] != "利率":
+            errors.append(f"「{r['name']}」是新商品，尚未設定每點價值，無法計算補保證金價位")
 
     if len(rows) < 100:
         raise RuntimeError(f"資料筆數異常（只有 {len(rows)} 筆），不覆蓋舊資料")
@@ -177,7 +330,7 @@ def build(log=print):
     for r in rows:
         n[r["cat"]] = n.get(r["cat"], 0) + 1
     log(f"完成：共 {len(rows)} 筆 " + "、".join(f"{k} {v}" for k, v in n.items()))
-    log(f"保證金資料日期：{data['marginDate']}　股價日期：{price_dates}")
+    log(f"保證金資料日期：{data['marginDate']}　價格日期：{price_dates}")
     for e in errors:
         log("警告：" + e)
     log(f"已產生：{OUTPUT}")

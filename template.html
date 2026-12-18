@@ -84,6 +84,9 @@
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--accent-soft);
          color: var(--accent); margin-left: 6px; vertical-align: 1px; }
   .init { font-weight: 700; }
+  .call-l, .call-s { white-space: nowrap; }
+  .call-l b { color: #15803d; } .call-s b { color: #dc2626; }
+  @media (prefers-color-scheme: dark) { .call-l b { color: #4ade80; } .call-s b { color: #f87171; } }
   mark { background: #ffe58a; color: inherit; border-radius: 2px; padding: 0 1px; }
   @media (prefers-color-scheme: dark) { mark { background: #6b5a12; } }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
@@ -141,7 +144,7 @@
     thead { display: none; }
     table, tbody { display: block; }
     tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
-               grid-template-areas: "name name init" "under under level" "maint clear price";
+               grid-template-areas: "name name init" "under under level" "price call call" "maint clear clear";
                gap: 4px 10px; background: var(--card);
                border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
     tbody tr:hover { background: var(--card); }
@@ -152,11 +155,12 @@
     td.c-level { grid-area: level; text-align: right !important; color: var(--muted); font-size: 13px; align-self: end; }
     td.c-maint { grid-area: maint; }
     td.c-clear { grid-area: clear; }
-    td.c-price { grid-area: price; text-align: right !important; }
-    td.c-maint, td.c-clear, td.c-price { font-size: 14px; border-top: 1px dashed var(--line) !important; padding-top: 6px; margin-top: 4px; }
+    td.c-price { grid-area: price; }
+    td.c-call { grid-area: call; }
+    td.c-maint, td.c-clear, td.c-price, td.c-call { font-size: 14px; border-top: 1px dashed var(--line) !important; padding-top: 6px; margin-top: 4px; }
     td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
     td.c-level:empty, td.c-under:empty { display: none; }
-    td.c-price:empty { visibility: hidden; }
+    td.c-price:empty, td.c-call:empty { display: none; }
   }
 </style>
 </head>
@@ -229,7 +233,8 @@
       <option value="init:1">原始保證金 低→高</option>
       <option value="init:-1">原始保證金 高→低</option>
       <option value="maint:1">維持保證金 低→高</option>
-      <option value="price:-1">股價 高→低</option>
+      <option value="price:-1">收盤價 高→低</option>
+      <option value="call:1">離追繳最近（跌幅 小→大）</option>
       <option value="name:1">名稱</option>
     </select>
   </div>
@@ -244,8 +249,11 @@
 
   <div class="notes">
     ・保證金金額單位為新臺幣元（黃金期貨、匯率期貨等以其契約計價幣別為準，請以期交所公告為準）。<br>
-    ・個股期貨保證金：期交所只公告「比例」，本頁以 <b>標的收盤價 × 契約股數（一般 2,000 股、小型 100 股）× 比例</b> 估算金額，
+    ・個股期貨保證金：期交所只公告「比例」，本頁以 <b>期貨收盤價 × 契約股數（一般 2,000 股、小型 100 股）× 比例</b> 估算金額，
       除權息調整後的契約股數可能不同，實際以期貨商計算為準。<br>
+    ・補保證金價位：假設<b>以最新收盤價進場，且每口只放剛好一份原始保證金</b>，未計手續費與交易稅。你的進場價不同，或帳戶多放錢，實際價位就會不同。
+      個股期貨的維持保證金會隨價格變動，已一併計入。<br>
+    ・收盤價為期貨一般交易時段（日盤）收盤價，取成交量最大的月份；當天沒有成交時顯示結算價。選擇權與已無交易的公債期貨沒有單一價格，故不顯示。<br>
     ・選擇權列出的是風險保證金 A / B / C 值，不是單口權利金。<br>
     ・資料來源：<a href="https://www.taifex.com.tw/cht/5/indexMarging" target="_blank" rel="noopener">臺灣期貨交易所</a>、證交所、櫃買中心 OpenAPI。
     <span id="modeNote"></span>
@@ -267,6 +275,7 @@ const ALIASES = {
 const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null };
 const $ = id => document.getElementById(id);
 const fmt = n => n == null ? "—" : Math.round(n).toLocaleString("zh-TW");
+const num4 = n => n.toLocaleString("zh-TW", { maximumFractionDigits: 4 });
 const pct = n => n == null ? "" : n.toFixed(2) + "%";
 const norm = s => (s || "").toLowerCase().replace(/台/g, "臺").replace(/\s+/g, "");
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -300,7 +309,10 @@ const COLS = [
   { key: "name", label: "商品", get: r => r.name },
   { key: "ucode", label: "標的", get: r => r.ucode },
   { key: "level", label: "級距", get: r => r.level },
-  { key: "price", label: "標的收盤價", num: true, get: r => r.price },
+  { key: "price", label: "最新收盤價", num: true, get: r => r.price,
+    tip: "期貨一般交易時段收盤價，取成交量最大的月份" },
+  { key: "call", label: "補保證金價位", num: true, get: r => r.callLong == null ? null : 1 - r.callLong / r.price,
+    tip: "以收盤價進場、只放一份原始保證金時，會被追繳的價位。點一下依距離排序" },
   { key: "init", label: "原始保證金", num: true, get: r => r.init,
     tip: "進場下單時，帳戶至少要有的金額（先看這個）" },
   { key: "maint", label: "維持保證金", num: true, get: r => r.maint,
@@ -316,7 +328,8 @@ function renderGuideExample() {
   $("guideExample").innerHTML =
     `<b>舉例｜小台（小型臺指）</b>：原始保證金 <b>${fmt(r.init)}</b> 元、維持保證金 <b>${fmt(r.maint)}</b> 元。<br>` +
     `帳戶剛好放 ${fmt(r.init)} 元進場的話，只要虧損超過 <b>${fmt(gap)}</b> 元` +
-    `（小台每點 50 元，約 <b>${fmt(gap / 50)}</b> 點），權益數就會跌破維持保證金而收到追繳通知。`;
+    `（小台每點 50 元，約 <b>${fmt(gap / 50)}</b> 點），權益數就會跌破維持保證金而收到追繳通知。` +
+    (r.callLong == null ? "" : `<br>以收盤價 <b>${num4(r.price)}</b> 進場來算：做多<b>跌破 ${num4(r.callLong)}</b>、做空<b>漲破 ${num4(r.callShort)}</b> 就要補保證金。`);
 }
 
 function searchTerms() {
@@ -399,12 +412,20 @@ function render() {
     const under = r.ucode ? `${highlight(r.ucode, terms)}<div class="sub">${highlight(r.uname, terms)}</div>` : "";
     const rate = v => r.cat === "個股期貨" ? `<div class="sub">${pct(v)}</div>` : "";
     const m = v => v == null ? null : v * L;
-    const price = r.price != null ? `${r.price.toLocaleString("zh-TW")}<div class="sub">${r.shares.toLocaleString()} 股/口</div>` : "";
+    const unit = r.cat === "個股期貨" ? `${r.mult.toLocaleString()} 股/口` : r.cat === "ETF期貨" ? `${r.mult.toLocaleString()} 單位/口`
+      : r.mult ? `每 1 點 ${r.mult.toLocaleString()} ${r.cur}` : "";
+    const month = r.month ? `${r.month.slice(0, 4)}/${r.month.slice(4)}` : "";
+    const price = r.price != null
+      ? `${num4(r.price)}<div class="sub">${[month, r.note].filter(Boolean).map(esc).join("・")}</div><div class="sub">${unit}</div>` : "";
+    const move = v => `<span class="sub">${v > r.price ? "+" : ""}${((v / r.price - 1) * 100).toFixed(1)}%</span>`;
+    const call = r.callLong != null
+      ? `<div class="call-l">多單跌破 <b>${num4(r.callLong)}</b> ${move(r.callLong)}</div><div class="call-s">空單漲破 <b>${num4(r.callShort)}</b> ${move(r.callShort)}</div>` : "";
     return `<tr>
       <td class="c-name"><span class="name">${highlight(r.name, terms)}</span>${tag}${code}</td>
       <td class="c-under under">${under}</td>
       <td class="c-level">${esc(r.level)}</td>
-      <td class="c-price num" data-label="標的收盤價">${price}</td>
+      <td class="c-price num" data-label="最新收盤價">${price}</td>
+      <td class="c-call num" data-label="補保證金價位">${call}</td>
       <td class="c-init num init" data-label="原始保證金">${fmt(m(r.init))}${rate(r.rinit)}</td>
       <td class="c-maint num" data-label="維持">${fmt(m(r.maint))}${rate(r.rmaint)}</td>
       <td class="c-clear num" data-label="結算">${fmt(m(r.clear))}${rate(r.rclear)}</td>
@@ -414,7 +435,7 @@ function render() {
 
 function renderMeta() {
   const pd = Object.entries(DATA.priceDates || {}).map(([k, v]) => `${k} ${v}`).join("、");
-  $("meta").innerHTML = `保證金日期 <b>${esc(DATA.marginDate)}</b>　・　股價 ${esc(pd || "—")}　・　抓取於 ${esc(DATA.updated)}`;
+  $("meta").innerHTML = `保證金日期 <b>${esc(DATA.marginDate)}</b>　・　收盤價 ${esc(pd || "—")}　・　抓取於 ${esc(DATA.updated)}`;
   $("warnings").innerHTML = (DATA.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("");
 }
 
