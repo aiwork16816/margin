@@ -225,6 +225,14 @@
     <button class="btn-link" id="clearRange" type="button" hidden>清除區間</button>
     <span class="hint">可只填一邊；金額含口數</span>
   </div>
+  <div class="range">
+    <span class="range-title">收盤價區間</span>
+    <input id="pmin" type="text" inputmode="decimal" aria-label="最低收盤價" placeholder="最低，例如 20">
+    <span class="dash">～</span>
+    <input id="pmax" type="text" inputmode="decimal" aria-label="最高收盤價" placeholder="最高，例如 500">
+    <button class="btn-link" id="clearPrice" type="button" hidden>清除區間</button>
+    <span class="hint">可只填一邊；依最新收盤價篩選，可與保證金區間同時使用</span>
+  </div>
   <div class="chips" id="chips"></div>
   <div class="countbar">
     <p class="count" id="count"></p>
@@ -272,7 +280,7 @@ const ALIASES = {
   "電子期": "電子期貨", "金融期": "金融期貨",
 };
 
-const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null };
+const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null, pmin: null, pmax: null };
 const $ = id => document.getElementById(id);
 const fmt = n => n == null ? "—" : Math.round(n).toLocaleString("zh-TW");
 const num4 = n => n.toLocaleString("zh-TW", { maximumFractionDigits: 4 });
@@ -351,6 +359,10 @@ function filtered() {
   const terms = searchTerms();
   const L = Math.max(1, state.lots | 0);
   let rows = DATA.rows.filter(r => state.cat === "全部" || r.cat === state.cat);
+  if (state.pmin != null || state.pmax != null) {
+    rows = rows.filter(r => r.price != null &&
+      (state.pmin == null || r.price >= state.pmin) && (state.pmax == null || r.price <= state.pmax));
+  }
   if (state.min != null || state.max != null) {
     rows = rows.filter(r => {
       const v = r[state.field];
@@ -402,8 +414,8 @@ function render() {
   const { rows, terms } = filtered();
   const L = Math.max(1, state.lots | 0);
   const fieldName = { init: "原始", maint: "維持", clear: "結算" }[state.field];
-  const rangeTxt = state.min != null || state.max != null
-    ? `・${fieldName} ${state.min != null ? fmt(state.min) : "不限"}～${state.max != null ? fmt(state.max) : "不限"}` : "";
+  const span = (label, a, b, f) => a == null && b == null ? "" : `・${label} ${a != null ? f(a) : "不限"}～${b != null ? f(b) : "不限"}`;
+  const rangeTxt = span(fieldName, state.min, state.max, fmt) + span("收盤價", state.pmin, state.pmax, num4);
   $("count").textContent = `${rows.length} 筆` + rangeTxt + (L > 1 ? `・×${L} 口` : "");
   $("empty").hidden = rows.length > 0;
   $("body").innerHTML = rows.map(r => {
@@ -492,21 +504,27 @@ function bindEvents() {
   $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
   $("q").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
   $("lots").addEventListener("input", e => { state.lots = +e.target.value || 1; render(); });
-  const onRange = () => {
-    let a = parseAmt($("min").value), b = parseAmt($("max").value);
-    $("min").style.borderColor = Number.isNaN(a) ? "#dc2626" : "";
-    $("max").style.borderColor = Number.isNaN(b) ? "#dc2626" : "";
-    if (Number.isNaN(a)) a = null;
-    if (Number.isNaN(b)) b = null;
+  // 讀取一組「最低～最高」輸入框：格式錯誤標紅並忽略，填反自動對調
+  const readRange = (lo, hi, clear) => {
+    let [a, b] = [lo, hi].map(id => {
+      const v = parseAmt($(id).value);
+      $(id).style.borderColor = Number.isNaN(v) ? "#dc2626" : "";
+      return Number.isNaN(v) ? null : v;
+    });
     if (a != null && b != null && a > b) [a, b] = [b, a];
-    state.min = a; state.max = b; state.field = $("field").value;
-    $("clearRange").hidden = a == null && b == null;
+    $(clear).hidden = !$(lo).value && !$(hi).value;
+    return [a, b];
+  };
+  const onRange = () => {
+    [state.min, state.max] = readRange("min", "max", "clearRange");
+    [state.pmin, state.pmax] = readRange("pmin", "pmax", "clearPrice");
+    state.field = $("field").value;
     render();
   };
-  $("min").addEventListener("input", onRange);
-  $("max").addEventListener("input", onRange);
+  for (const id of ["min", "max", "pmin", "pmax"]) $(id).addEventListener("input", onRange);
   $("field").addEventListener("change", onRange);
   $("clearRange").addEventListener("click", () => { $("min").value = ""; $("max").value = ""; onRange(); });
+  $("clearPrice").addEventListener("click", () => { $("pmin").value = ""; $("pmax").value = ""; onRange(); });
   $("updateBtn").addEventListener("click", doUpdate);
   $("chips").addEventListener("click", e => {
     const b = e.target.closest(".chip"); if (!b) return;
