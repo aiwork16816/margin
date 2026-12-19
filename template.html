@@ -75,6 +75,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
   .watchsel { flex: 0 1 280px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px;
               background: var(--card); color: var(--text); font-size: 16px; font-family: inherit; }
   .watchsel.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .chip.zero { opacity: .5; }
   .chip.add { border-style: dashed; color: var(--accent); }
   .watchbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: -4px 0 10px; font-size: 13.5px; }
   dialog { width: min(400px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
@@ -518,6 +519,7 @@ const curWatch = () => watch.find(w => w.id === state.watch) || null;
 
 function renderWatch() {
   if (state.watch && !curWatch()) state.watch = null;
+  renderChips(); // 分類數量跟著目前的目錄變
   const known = new Set(DATA.rows.map(keyOf)), cur = curWatch();
   const count = w => w.items.filter(k => known.has(k)).length;
   // 目錄多時改用下拉選單，避免佔掉太多畫面
@@ -821,10 +823,15 @@ function renderHead() {
 }
 
 function renderChips() {
-  const counts = { "全部": DATA.rows.length };
-  for (const r of DATA.rows) counts[r.cat] = (counts[r.cat] || 0) + 1;
-  $("chips").innerHTML = CATS.filter(c => counts[c]).map(c =>
-    `<button class="chip ${state.cat === c ? "on" : ""}" data-cat="${c}">${c}<span class="n">${counts[c]}</span></button>`
+  // 正在看自選股目錄時，只統計該目錄的商品；沒有商品的分類顯示 0
+  const cur = curWatch(), counts = { "全部": 0 };
+  for (const r of DATA.rows) {
+    const n = !cur || cur.items.includes(keyOf(r)) ? 1 : 0;
+    counts["全部"] += n;
+    counts[r.cat] = (counts[r.cat] || 0) + n;
+  }
+  $("chips").innerHTML = CATS.filter(c => c in counts).map(c =>
+    `<button class="chip ${state.cat === c ? "on" : counts[c] ? "" : "zero"}" data-cat="${c}">${c}<span class="n">${counts[c]}</span></button>`
   ).join("");
 }
 
@@ -895,7 +902,7 @@ function renderMeta() {
   $("warnings").innerHTML = (DATA.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("");
 }
 
-function renderAll() { renderMeta(); renderGuideExample(); renderTickTable(); renderChips(); renderWatch(); renderHead(); render(); }
+function renderAll() { renderMeta(); renderGuideExample(); renderTickTable(); renderWatch(); renderHead(); render(); }
 
 let statusTimer;
 function setStatus(text, cls, autoHide) {
@@ -999,7 +1006,7 @@ function bindEvents() {
   const pickWatch = id => {
     state.watch = id;
     if (id) state.cat = "全部"; // 先看到整個目錄，再由使用者自己縮小範圍
-    renderChips(); renderWatch(); render();
+    renderWatch(); render();
   };
   $("watch").addEventListener("click", e => {
     const b = e.target.closest(".chip"); if (!b) return;
