@@ -222,18 +222,26 @@ def expired(month, date):
 
 
 def pick_quotes(records):
-    """records: (日期, 契約, 到期月份, 收盤價, 成交量, 結算價)，只含一般交易時段。
-    取最近交易日、成交量最大的月份契約；當天沒成交就用結算價。"""
+    """records: (日期, 契約, 到期月份, 收盤價, 成交量, 結算價, 漲跌價)，只含一般交易時段。
+    取最近交易日、成交量最大的月份契約；當天沒成交就用結算價。
+    漲跌依期交所定義，和前一交易日的結算價相比；當天沒成交時以兩天的結算價相減。"""
     latest = max((r[0] for r in records if r[1] == "TX"), default=None)
-    groups = {}
-    for date, code, month, close, vol, settle in records:
+    groups, before = {}, {}
+    for date, code, month, close, vol, settle, change in records:
+        if settle and date < latest and date > before.get((code, month), ("",))[0]:
+            before[code, month] = (date, settle)
         if date == latest and re.fullmatch(r"\d{6}", month) and (close or settle):
-            groups.setdefault(code, []).append((month, close, vol or 0, settle))
+            groups.setdefault(code, []).append((month, close, vol or 0, settle, change))
     quotes = {}
     for code, rows in groups.items():
         rows = [r for r in rows if not expired(r[0], latest)] or rows
-        month, close, _, settle = min(rows, key=lambda r: (r[1] is None, -r[2], r[0]))
+        month, close, _, settle, change = min(rows, key=lambda r: (r[1] is None, -r[2], r[0]))
         quotes[code] = {"price": close or settle, "month": month, "settled": not close}
+        if not close and (code, month) in before:
+            change = settle - before[code, month][1]
+        if change is not None:
+            price = close or settle
+            quotes[code].update(chg=round(change, 4), chgp=round(change / (price - change) * 100, 2))
     return quotes, latest
 
 
@@ -250,7 +258,7 @@ def load_futures():
             text = r.read().decode("cp950", "replace")
         table = list(csv.DictReader(io.StringIO(text), restkey="_"))
         recs = [(x["交易日期"].strip().replace("/", "-"), x["契約"].strip(), x["到期月份(週別)"].strip(),
-                 num(x["收盤價"]), num(x["成交量"]), num(x["結算價"]))
+                 num(x["收盤價"]), num(x["成交量"]), num(x["結算價"]), num(x["漲跌價"]))
                 for x in table if x["交易時段"] == "一般"]
         quotes, date = pick_quotes(recs)
         if len(quotes) >= 100:
@@ -262,7 +270,7 @@ def load_futures():
         print("期貨行情下載檔失敗，改用 OpenAPI：", e)
     table = fetch(TAIFEX + "DailyMarketReportFut")
     recs = [(roc_to_iso(x["Date"]), x["Contract"], x["ContractMonth(Week)"].strip(),
-             num(x["Last"]), num(x["Volume"]), num(x["SettlementPrice"]))
+             num(x["Last"]), num(x["Volume"]), num(x["SettlementPrice"]), num(x["Change"]))
             for x in table if x["TradingSession"] == "一般"]
     return (*pick_quotes(recs), {x["Contract"] for x in table if x["TradingSession"] == "盤後"})
 
@@ -395,6 +403,7 @@ def build(log=print):
         q = quotes.get(src)
         if q:
             r["price"], r["month"] = q["price"], q["month"]
+            r.update({k: q[k] for k in ("chg", "chgp") if k in q})
             note = note or ("結算價" if q["settled"] else "")
             if note:
                 r["note"] = note

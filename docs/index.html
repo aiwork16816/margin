@@ -190,6 +190,9 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--accent-soft);
          color: var(--accent); margin-left: 6px; vertical-align: 1px; }
   .init { font-weight: 700; }
+  .chg span { display: inline-block; white-space: nowrap; }
+  .chg { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .chg.up { color: var(--bad); } .chg.down { color: var(--good); } /* 台股習慣：紅漲綠跌 */
   .call-l, .call-s { white-space: nowrap; }
   .call-l b { color: var(--good); } .call-s b { color: var(--bad); }
   mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
@@ -280,7 +283,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>期貨保證金查詢 <span class="by">(老王查查)</span> <span class="ver">Ver 1.0.0</span></h1>
+      <h1>期貨保證金查詢 <span class="by">(老王查查)</span> <span class="ver">Ver 1.0.1</span></h1>
       <div class="meta" id="meta"></div>
     </div>
     <div class="update">
@@ -448,7 +451,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
     ・補保證金價位：假設<b>以最新收盤價進場，且每口只放剛好一份原始保證金</b>，未計手續費與交易稅。你的進場價不同，或帳戶多放錢，實際價位就會不同。
       有輸入「目前帳戶保證金」時，改用你的金額計算，並假設全部用在該商品、帳戶沒有其他部位；外幣計價商品以期交所參考匯率換算。
       個股期貨的維持保證金會隨價格變動，已一併計入。<br>
-    ・收盤價為期貨一般交易時段（日盤）收盤價，取成交量最大的月份；當天沒有成交時顯示結算價。選擇權與已無交易的公債期貨沒有單一價格，故不顯示。<br>
+    ・收盤價為期貨一般交易時段（日盤）收盤價，取成交量最大的月份；當天沒有成交時顯示結算價。漲跌依期交所定義，是和<b>前一交易日的結算價</b>相比（不是前一天的收盤價），紅漲綠跌。選擇權與已無交易的公債期貨沒有單一價格，故不顯示。<br>
     ・XQ 代號：在 XQ 全球贏家輸入即可查詢，<b>*1 是近月</b>（*2 為次月），月份前多一個 N 是含夜盤；寫 XScript 時後面要加 .TF。
       台指、小台、微台、電子、金融、那斯達克、台積電期已對照 XQ 官方網站或實際使用例，其餘依相同編碼規則並對照期貨商商品表產生，若查不到請以 XQ 軟體內的商品清單為準。<br>
     ・選擇權列出的是風險保證金 A / B / C 值，不是單口權利金。<br>
@@ -2760,7 +2763,7 @@ var qrcode = function() {
 <script>
 // local：電腦本機版（資料內嵌，更新靠 server.py）；web：GitHub Pages 手機版（讀 data.json）
 const MODE = "web";
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.0.1";
 let DATA = /*__DATA__*/null;
 const CATS = ["全部", "股價指數", "個股期貨", "ETF期貨", "商品", "匯率", "利率"];
 const ALIASES = {
@@ -3174,8 +3177,10 @@ function render() {
     const unit = r.cat === "個股期貨" ? `${r.mult.toLocaleString()} 股/口` : r.cat === "ETF期貨" ? `${r.mult.toLocaleString()} 單位/口`
       : r.mult ? `每 1 點 ${r.mult.toLocaleString()} ${r.cur}` : "";
     const month = r.month ? `${r.month.slice(0, 4)}/${r.month.slice(4)}` : "";
+    const sign = r.chg > 0 ? "+" : "";
+    const chg = r.chg == null ? "" : `<div class="chg ${r.chg > 0 ? "up" : r.chg < 0 ? "down" : ""}">${r.chg > 0 ? "▲" : r.chg < 0 ? "▼" : ""}${num4(Math.abs(r.chg))} <span>(${sign}${r.chgp.toFixed(2)}%)</span></div>`;
     const price = r.price != null
-      ? `${num4(r.price)}<div class="sub">${[month, r.note].filter(Boolean).map(esc).join("・")}</div><div class="sub">${unit}</div>` : "";
+      ? `${num4(r.price)}${chg}<div class="sub">${[month, r.note].filter(Boolean).map(esc).join("・")}</div><div class="sub">${unit}</div>` : "";
     const move = v => `<span class="sub">${v > r.price ? "+" : ""}${((v / r.price - 1) * 100).toFixed(1)}%</span>`;
     const lines = (lo, hi) => `<div class="call-l">多單` + (lo > 0 ? `跌破 <b>${num4(lo)}</b> ${move(lo)}` : `<b>跌到 0 也不用補</b>`) + `</div>` +
       `<div class="call-s">空單漲破 <b>${num4(hi)}</b> ${move(hi)}</div>`;
