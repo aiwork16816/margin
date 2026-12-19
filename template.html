@@ -55,6 +55,21 @@
          background: var(--card); color: var(--text); font-size: 16px; font-family: inherit; }
   .range input { width: 170px; text-align: right; }
   .range input:focus, .range select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .range input.funds { width: 220px; font-weight: 600; }
+  /* 輸入帳戶保證金後多一欄，收窄其他欄位 */
+  @media (min-width: 721px) {
+    body.acct .wrap { max-width: 1320px; }
+    body.acct th, body.acct td { padding-left: 7px; padding-right: 7px; }
+    body.acct td.c-name, body.acct td.c-price { white-space: normal; }
+    body.acct td.c-name { min-width: 130px; max-width: 190px; }
+    body.acct td.c-price { min-width: 100px; max-width: 125px; }
+    body.acct td.under { min-width: 110px; max-width: 170px; }
+  }
+  .lack { color: #dc2626; font-weight: 700; }
+  .lots-max b { font-size: 17px; }
+  .call-n { color: var(--muted); font-size: 12px; }
+  .call-n:not(:first-child) { margin-top: 5px; border-top: 1px dotted var(--line); padding-top: 4px; }
+  @media (prefers-color-scheme: dark) { .lack { color: #f87171; } }
   .dash { color: var(--muted); }
   .hint { color: var(--muted); font-size: 12px; }
   .btn-link { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 14px; padding: 4px 6px; font-family: inherit; }
@@ -135,6 +150,7 @@
     .top > div:first-child { min-width: 0; }
     .range-title, .range select { grid-column: 1 / -1; }
     .range input { width: 100%; }
+    .range input.funds { width: 100%; grid-column: 1 / -1; }
     .range .hint, .range .btn-link { grid-column: 1 / -1; justify-self: start; }
     .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }
     .chips::-webkit-scrollbar { display: none; }
@@ -144,7 +160,7 @@
     thead { display: none; }
     table, tbody { display: block; }
     tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
-               grid-template-areas: "name name init" "under under level" "price call call" "maint clear clear";
+               grid-template-areas: "name name init" "under under level" "lots lots lots" "price call call" "maint clear clear";
                gap: 4px 10px; background: var(--card);
                border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
     tbody tr:hover { background: var(--card); }
@@ -157,6 +173,7 @@
     td.c-clear { grid-area: clear; }
     td.c-price { grid-area: price; }
     td.c-call { grid-area: call; }
+    td.c-lots { grid-area: lots; font-size: 14px; border-top: 1px dashed var(--line) !important; padding-top: 6px; margin-top: 4px; }
     td.c-maint, td.c-clear, td.c-price, td.c-call { font-size: 14px; border-top: 1px dashed var(--line) !important; padding-top: 6px; margin-top: 4px; }
     td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
     td.c-level:empty, td.c-under:empty { display: none; }
@@ -213,6 +230,12 @@
     <label class="lots">口數 <input id="lots" type="number" inputmode="numeric" min="1" value="1"></label>
   </div>
   <div class="range">
+    <label class="range-title" for="funds">目前帳戶保證金</label>
+    <input class="funds" id="funds" type="text" inputmode="numeric" placeholder="例如 200000 或 20萬">
+    <button class="btn-link" id="clearFunds" type="button" hidden>清除金額</button>
+    <span class="hint">新臺幣；輸入後會計算每個商品可買幾口、到什麼價位要補保證金。不會上傳或儲存</span>
+  </div>
+  <div class="range">
     <span class="range-title">保證金區間</span>
     <select id="field">
       <option value="init">原始保證金</option>
@@ -260,6 +283,7 @@
     ・個股期貨保證金：期交所只公告「比例」，本頁以 <b>期貨收盤價 × 契約股數（一般 2,000 股、小型 100 股）× 比例</b> 估算金額，
       除權息調整後的契約股數可能不同，實際以期貨商計算為準。<br>
     ・補保證金價位：假設<b>以最新收盤價進場，且每口只放剛好一份原始保證金</b>，未計手續費與交易稅。你的進場價不同，或帳戶多放錢，實際價位就會不同。
+      有輸入「目前帳戶保證金」時，改用你的金額計算，並假設全部用在該商品、帳戶沒有其他部位；外幣計價商品以期交所參考匯率換算。
       個股期貨的維持保證金會隨價格變動，已一併計入。<br>
     ・收盤價為期貨一般交易時段（日盤）收盤價，取成交量最大的月份；當天沒有成交時顯示結算價。選擇權與已無交易的公債期貨沒有單一價格，故不顯示。<br>
     ・選擇權列出的是風險保證金 A / B / C 值，不是單口權利金。<br>
@@ -280,7 +304,7 @@ const ALIASES = {
   "電子期": "電子期貨", "金融期": "金融期貨",
 };
 
-const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null, pmin: null, pmax: null };
+const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null, pmin: null, pmax: null, funds: null };
 const $ = id => document.getElementById(id);
 const fmt = n => n == null ? "—" : Math.round(n).toLocaleString("zh-TW");
 const num4 = n => n.toLocaleString("zh-TW", { maximumFractionDigits: 4 });
@@ -313,14 +337,47 @@ function highlight(text, terms) {
   return html + (open ? "</mark>" : "");
 }
 
-const COLS = [
+// 輸入帳戶保證金後的試算；沒輸入或商品沒有價格（選擇權等）時回傳 null
+function account(r) {
+  if (state.funds == null || r.callLong == null) return null;
+  const fx = r.cur === "元" ? 1 : (DATA.fx || {})[r.cur];
+  if (!fx) return { noFx: true };
+  const money = state.funds / fx, want = Math.max(1, state.lots | 0);
+  const max = Math.floor(money / r.init + 1e-9);
+  return { max, want, enough: max >= want, short: Math.ceil((r.init * want - money) * fx - 1e-6), at: n => callAt(r, money / n) };
+}
+
+// 每口分到 per 元時的追繳價（公式同 update_margin.py 的 call_prices，往較早通知的方向取整）
+function callAt(r, per) {
+  let lo, hi;
+  if (r.rmaint != null) {
+    const m = r.rmaint / 100, c = per / r.mult;
+    lo = (r.price - c) / (1 - m); hi = (r.price + c) / (1 + m);
+  } else {
+    const gap = (per - r.maint) / r.mult;
+    lo = r.price - gap; hi = r.price + gap;
+  }
+  const k = 10 ** r.dec, fix = x => +x.toFixed(6);
+  return { long: Math.ceil(fix(lo * k)) / k, short: Math.floor(fix(hi * k)) / k };
+}
+
+function callGap(r) {
+  if (r.callLong == null) return null;
+  const a = account(r);
+  if (!a) return 1 - r.callLong / r.price;
+  return a.noFx || !a.enough ? null : 1 - a.at(a.want).long / r.price;
+}
+
+const ALL_COLS = [
   { key: "name", label: "商品", get: r => r.name },
   { key: "ucode", label: "標的", get: r => r.ucode },
   { key: "level", label: "級距", get: r => r.level },
   { key: "price", label: "最新收盤價", num: true, get: r => r.price,
     tip: "期貨一般交易時段收盤價，取成交量最大的月份" },
-  { key: "call", label: "補保證金價位", num: true, get: r => r.callLong == null ? null : 1 - r.callLong / r.price,
-    tip: "以收盤價進場、只放一份原始保證金時，會被追繳的價位。點一下依距離排序" },
+  { key: "call", label: "補保證金價位", num: true, get: callGap,
+    tip: "以收盤價進場時會被追繳的價位：有輸入帳戶保證金就用該金額算，否則假設只放一份原始保證金。點一下依距離排序" },
+  { key: "lots", label: "可買口數", num: true, account: true, get: r => { const a = account(r); return a && !a.noFx ? a.max : null; },
+    tip: "目前帳戶保證金 ÷ 原始保證金，無條件捨去" },
   { key: "init", label: "原始保證金", num: true, get: r => r.init,
     tip: "進場下單時，帳戶至少要有的金額（先看這個）" },
   { key: "maint", label: "維持保證金", num: true, get: r => r.maint,
@@ -328,6 +385,8 @@ const COLS = [
   { key: "clear", label: "結算保證金", num: true, get: r => r.clear,
     tip: "期貨商繳給結算單位的金額，一般投資人不用管" },
 ];
+
+const cols = () => ALL_COLS.filter(c => !c.account || state.funds != null);
 
 function renderGuideExample() {
   const r = DATA.rows.find(x => x.name === "小型臺指");
@@ -379,7 +438,7 @@ function filtered() {
     rows.sort((a, b) => score(b, terms) - score(a, terms));
   }
   if (state.sort) {
-    const col = COLS.find(c => c.key === state.sort);
+    const col = ALL_COLS.find(c => c.key === state.sort);
     rows = [...rows].sort((a, b) => {
       const x = col.get(a), y = col.get(b);
       if (x == null && y == null) return 0;
@@ -392,7 +451,7 @@ function filtered() {
 }
 
 function renderHead() {
-  $("head").innerHTML = COLS.map(c => {
+  $("head").innerHTML = cols().map(c => {
     const arrow = state.sort === c.key ? `<span class="arrow">${state.dir > 0 ? "▲" : "▼"}</span>` : "";
     const tip = c.tip ? ` title="${c.tip}"` : "";
     return `<th class="${c.num ? "num" : ""}" data-key="${c.key}"${tip}>${c.label}${arrow}</th>`;
@@ -416,7 +475,8 @@ function render() {
   const fieldName = { init: "原始", maint: "維持", clear: "結算" }[state.field];
   const span = (label, a, b, f) => a == null && b == null ? "" : `・${label} ${a != null ? f(a) : "不限"}～${b != null ? f(b) : "不限"}`;
   const rangeTxt = span(fieldName, state.min, state.max, fmt) + span("收盤價", state.pmin, state.pmax, num4);
-  $("count").textContent = `${rows.length} 筆` + rangeTxt + (L > 1 ? `・×${L} 口` : "");
+  $("count").textContent = `${rows.length} 筆` + rangeTxt + (L > 1 ? `・×${L} 口` : "")
+    + (state.funds != null ? `・帳戶 ${fmt(state.funds)} 元` : "");
   $("empty").hidden = rows.length > 0;
   $("body").innerHTML = rows.map(r => {
     const tag = r.kind === "選擇權" ? '<span class="tag">選擇權</span>' : "";
@@ -430,14 +490,27 @@ function render() {
     const price = r.price != null
       ? `${num4(r.price)}<div class="sub">${[month, r.note].filter(Boolean).map(esc).join("・")}</div><div class="sub">${unit}</div>` : "";
     const move = v => `<span class="sub">${v > r.price ? "+" : ""}${((v / r.price - 1) * 100).toFixed(1)}%</span>`;
-    const call = r.callLong != null
-      ? `<div class="call-l">多單跌破 <b>${num4(r.callLong)}</b> ${move(r.callLong)}</div><div class="call-s">空單漲破 <b>${num4(r.callShort)}</b> ${move(r.callShort)}</div>` : "";
+    const lines = (lo, hi) => `<div class="call-l">多單` + (lo > 0 ? `跌破 <b>${num4(lo)}</b> ${move(lo)}` : `<b>跌到 0 也不用補</b>`) + `</div>` +
+      `<div class="call-s">空單漲破 <b>${num4(hi)}</b> ${move(hi)}</div>`;
+    const acc = account(r);
+    let call = r.callLong != null ? lines(r.callLong, r.callShort) : "", lots = "";
+    if (acc && acc.noFx) {
+      call = lots = `<span class="sub">缺少${esc(r.cur)}匯率，無法計算</span>`;
+    } else if (acc) {
+      const block = (title, n) => { const c = acc.at(n); return `<div class="call-n">${title}</div>` + lines(c.long, c.short); };
+      call = (acc.enough ? block(`買 ${fmt(acc.want)} 口`, acc.want) : "") +
+        (acc.max > 0 && acc.max !== acc.want ? block(`買滿 ${fmt(acc.max)} 口`, acc.max) : "") || "—";
+      lots = `<div class="lots-max">最多 <b>${fmt(acc.max)}</b> 口</div>` +
+        (acc.enough ? "" : `<div class="lack">保證金不足</div><div class="sub">買 ${fmt(acc.want)} 口還差 ${fmt(acc.short)} 元</div>`);
+    }
+    const lotsCell = state.funds == null ? "" : `<td class="c-lots num" data-label="可買口數">${lots || "—"}</td>`;
     return `<tr>
       <td class="c-name"><span class="name">${highlight(r.name, terms)}</span>${tag}${code}</td>
       <td class="c-under under">${under}</td>
       <td class="c-level">${esc(r.level)}</td>
       <td class="c-price num" data-label="最新收盤價">${price}</td>
       <td class="c-call num" data-label="補保證金價位">${call}</td>
+      ${lotsCell}
       <td class="c-init num init" data-label="原始保證金">${fmt(m(r.init))}${rate(r.rinit)}</td>
       <td class="c-maint num" data-label="維持">${fmt(m(r.maint))}${rate(r.rmaint)}</td>
       <td class="c-clear num" data-label="結算">${fmt(m(r.clear))}${rate(r.rclear)}</td>
@@ -515,6 +588,16 @@ function bindEvents() {
     $(clear).hidden = !$(lo).value && !$(hi).value;
     return [a, b];
   };
+  $("funds").addEventListener("input", () => {
+    const v = parseAmt($("funds").value);
+    $("funds").style.borderColor = Number.isNaN(v) ? "#dc2626" : "";
+    $("clearFunds").hidden = !$("funds").value;
+    state.funds = Number.isNaN(v) ? null : v;
+    if (state.funds == null && state.sort === "lots") { state.sort = null; state.dir = 1; }
+    document.body.classList.toggle("acct", state.funds != null);
+    renderHead(); render();
+  });
+  $("clearFunds").addEventListener("click", () => { $("funds").value = ""; $("funds").dispatchEvent(new Event("input")); });
   const onRange = () => {
     [state.min, state.max] = readRange("min", "max", "clearRange");
     [state.pmin, state.pmax] = readRange("pmin", "pmax", "clearPrice");

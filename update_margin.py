@@ -208,6 +208,13 @@ def call_prices(row):
     return math.ceil(round(lo * k, 6)) / k, math.floor(round(hi * k, 6)) / k
 
 
+def load_fx():
+    """外幣計價商品換算用：1 單位外幣等於多少新臺幣（期交所每日外幣參考匯率）。"""
+    x = max(fetch(TAIFEX + "DailyForeignExchangeRates"), key=lambda r: r["Date"])
+    usd = num(x["USD/NTD"])
+    return {"美元": usd, "人民幣": num(x["RMB/NTD"]), "日圓": usd / num(x["USD/JPY"])}, roc_to_iso(x["Date"])
+
+
 def load_prices():
     prices, dates, errors = {}, {}, []
     try:
@@ -261,6 +268,12 @@ def build(log=print):
     except Exception as e:
         errors.append(f"期貨收盤價抓取失敗：{e}")
 
+    fx = {}
+    try:
+        fx, price_dates["匯率"] = load_fx()
+    except Exception as e:
+        errors.append(f"匯率抓取失敗，外幣計價商品無法計算可買口數：{e}")
+
     stock = fetch(TAIFEX + "SingleStockFuturesMargining")
     prices = {}
     if any(x["Contract"] not in quotes for x in stock):
@@ -299,6 +312,7 @@ def build(log=print):
                 r["note"] = note
         if r.get("price") and r["mult"] and r["init"] is not None and r["maint"] is not None:
             r["callLong"], r["callShort"] = call_prices(r)
+            r["dec"] = decimals(r["code"], r["price"])
         elif r["kind"] == "期貨" and not r["mult"] and r["cat"] != "利率":
             errors.append(f"「{r['name']}」是新商品，尚未設定每點價值，無法計算補保證金價位")
 
@@ -311,6 +325,7 @@ def build(log=print):
         "updated": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
         "marginDate": margin_dates[-1] if margin_dates else "",
         "priceDates": price_dates,
+        "fx": fx,
         "warnings": errors,
         "rows": rows,
     }
