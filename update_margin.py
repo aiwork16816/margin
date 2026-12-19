@@ -11,6 +11,7 @@
     證交所、櫃買 OpenAPI （備援：某檔個股期貨沒有期貨價格時，改用現股收盤價）
 """
 import csv
+import hashlib
 import io
 import json
 import math
@@ -403,7 +404,12 @@ def build(log=print):
         raise RuntimeError(f"資料筆數異常（只有 {len(rows)} 筆），不覆蓋舊資料")
 
     margin_dates = sorted({r["date"] for r in rows if r["cat"] != "利率"})
+    template = TEMPLATE.read_text(encoding="utf-8").replace("/*__QRCODE__*/", QR_LIB.read_text(encoding="utf-8"))
+    # 網頁版本：程式有改才會變。手機用 data.json 裡的版本比對，發現不同就換成新版網頁
+    app = hashlib.sha1(template.encode("utf-8")).hexdigest()[:6]
+    template = template.replace("__APP_VERSION__", app)
     data = {
+        "app": app,
         # 雲端主機是 UTC，固定用台灣時間顯示
         "updated": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
         "marginDate": margin_dates[-1] if margin_dates else "",
@@ -416,7 +422,6 @@ def build(log=print):
     SITE.mkdir(exist_ok=True)
     DATA_JSON.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
-    template = TEMPLATE.read_text(encoding="utf-8").replace("/*__QRCODE__*/", QR_LIB.read_text(encoding="utf-8"))
     # 電腦本機版：資料內嵌，可直接雙擊開啟
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     OUTPUT.write_text(template.replace("/*__DATA__*/null", payload), encoding="utf-8")

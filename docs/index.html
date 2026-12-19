@@ -81,6 +81,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
   .watchsel { flex: 0 1 280px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px;
               background: var(--card); color: var(--text); font-size: 16px; font-family: inherit; }
   .watchsel.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .newver { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; position: sticky; top: 8px; z-index: 5; }
   .chip.zero { opacity: .5; }
   .chip.add { border-style: dashed; color: var(--accent); }
   .watchbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: -4px 0 10px; font-size: 13.5px; }
@@ -293,6 +294,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
       <div class="status" id="status"></div>
     </div>
   </div>
+  <div class="warn newver" id="newver" hidden>網站有新版本 <button class="btn" id="reloadBtn" type="button">立即更新</button></div>
   <div id="warnings"></div>
 
   <details class="guide" id="guide" open>
@@ -449,7 +451,8 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
       台指、小台、微台、電子、金融、那斯達克、台積電期已對照 XQ 官方網站或實際使用例，其餘依相同編碼規則並對照期貨商商品表產生，若查不到請以 XQ 軟體內的商品清單為準。<br>
     ・選擇權列出的是風險保證金 A / B / C 值，不是單口權利金。<br>
     ・資料來源：<a href="https://www.taifex.com.tw/cht/5/indexMarging" target="_blank" rel="noopener">臺灣期貨交易所</a>、證交所、櫃買中心 OpenAPI。
-    <span id="modeNote"></span>
+    <span id="modeNote"></span><br>
+    ・網頁版本：<b id="appVer"></b>（手機和電腦顯示相同，就是同一版）
   </div>
 </div>
 
@@ -2756,6 +2759,7 @@ var qrcode = function() {
 <script>
 // local：電腦本機版（資料內嵌，更新靠 server.py）；web：GitHub Pages 手機版（讀 data.json）
 const MODE = "web";
+const APP_VERSION = "7b5c11";
 let DATA = /*__DATA__*/null;
 const CATS = ["全部", "股價指數", "個股期貨", "ETF期貨", "商品", "匯率", "利率"];
 const ALIASES = {
@@ -3221,6 +3225,32 @@ async function fetchWebData() {
   return res.json();
 }
 
+// 雲端資料附有網頁版本；和目前開著的不同，代表網站已改版
+const isOldPage = () => MODE === "web" && DATA && DATA.app && DATA.app !== APP_VERSION;
+// 剛開啟網頁時直接換新版；同一版只自動試一次，避免一直重新載入
+function reloadIfOld() {
+  if (!isOldPage()) return false;
+  try {
+    if (sessionStorage.getItem("reloadedFor") === DATA.app) return false;
+    sessionStorage.setItem("reloadedFor", DATA.app);
+  } catch (e) { return false; }
+  location.reload();
+  return true;
+}
+const showNewVer = () => { $("newver").hidden = !isOldPage(); };
+// 從背景切回來時檢查資料與版本；使用者可能正在輸入，所以新版只提示、不自動重新載入
+let lastCheck = Date.now();
+async function checkOnReturn() {
+  if (document.visibilityState !== "visible" || !DATA || Date.now() - lastCheck < 60000) return;
+  lastCheck = Date.now();
+  try {
+    const d = await fetchWebData(), changed = d.updated !== DATA.updated;
+    DATA = d;
+    if (changed) renderAll();
+    showNewVer();
+  } catch (e) {} // 沒有網路就繼續用目前的資料
+}
+
 async function doUpdate() {
   if (MODE === "local" && location.protocol === "file:") {
     setStatus("目前是直接開檔，無法更新。請雙擊資料夾裡的「啟動保證金查詢.bat」開啟本頁，再按更新。", "err");
@@ -3235,6 +3265,8 @@ async function doUpdate() {
     const before = DATA ? DATA.updated : "";
     if (MODE === "web") {
       DATA = await fetchWebData();
+      lastCheck = Date.now();
+      showNewVer();
     } else {
       const res = await fetch("/api/update", { method: "POST" });
       const j = await res.json();
@@ -3394,6 +3426,8 @@ function bindEvents() {
 }
 
 async function init() {
+  $("appVer").textContent = APP_VERSION;
+  $("reloadBtn").addEventListener("click", () => location.reload());
   $("modeNote").textContent = MODE === "web"
     ? "雲端資料於交易日自動更新，按「更新資料」可讀取最新一版。"
     : "用「啟動保證金查詢.bat」開啟本頁，即可用右上角「更新資料」按鈕抓最新資料。";
@@ -3410,6 +3444,9 @@ async function init() {
     try { DATA = await fetchWebData(); }
     catch (e) { $("meta").textContent = "無法載入資料，請確認網路後重新整理。"; return; }
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+    if (reloadIfOld()) return;
+    showNewVer();
+    document.addEventListener("visibilitychange", checkOnReturn);
   }
   if (!DATA) {
     $("meta").innerHTML = "尚無資料，請先執行「啟動保證金查詢.bat」或 <code>python update_margin.py</code>。";
