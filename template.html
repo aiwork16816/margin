@@ -65,6 +65,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
   .only { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   .range .only input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
   .only.off { opacity: .55; cursor: default; }
+  .tag.night { margin-left: 0; margin-top: 2px; }
   .tag.no { background: var(--warn-bg); color: var(--warn); margin-left: 0; }
   .star { border: 0; background: none; padding: 2px 6px 2px 0; margin: 0; font-size: 19px; line-height: 1; cursor: pointer; color: var(--muted); vertical-align: -1px; font-family: inherit; }
   .star.on { color: #e0a100; }
@@ -330,6 +331,10 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
     <label class="only"><input id="onlyDirect" type="checkbox"> 只顯示券商國內期貨可直接買賣的商品</label>
     <span class="hint">排除選擇權參考值、需申請掛牌及已停止交易的商品</span>
   </div>
+  <div class="range">
+    <label class="only"><input id="onlyNight" type="checkbox"> 只顯示可夜盤下單的商品</label>
+    <span class="hint">夜盤 15:00 或 17:25 開始，到次日 05:00；各商品時間標在名稱下方</span>
+  </div>
   <div class="chips" id="chips"></div>
   <div class="chips watch" id="watch"></div>
   <div class="watchbar" id="watchbar" hidden></div>
@@ -371,6 +376,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
       例外：「客製化小型臺指」要先請期貨商申請掛牌；「GBF」公債期貨已廢止。個別券商的下單系統不一定每檔都開放，請以你的券商為準。<br>
     ・每跳金額：價格跳動 1 個最小單位（tick）時，賺或賠的金額，未計手續費與稅。個股與 ETF 期貨依最新收盤價所在的區間計算，<b>價格跨過區間，每跳金額就會改變</b>：
     <table class="ticks" id="tickTable"></table>
+    ・夜盤：即期交所的「盤後交易時段」，名單依期交所每日行情自動更新。到期契約的最後交易日多半沒有夜盤或提早收盤。臺指選擇權也有夜盤，但本頁只列它的保證金參考值，所以不列入篩選。<br>
     ・自選股只存在這台裝置的瀏覽器裡，手機和電腦不會同步；清除瀏覽資料會一併刪除。<br>
     ・保證金金額單位為新臺幣元（黃金期貨、匯率期貨等以其契約計價幣別為準，請以期交所公告為準）。<br>
     ・個股期貨保證金：期交所只公告「比例」，本頁以 <b>期貨收盤價 × 契約股數（一般 2,000 股、小型 100 股）× 比例</b> 估算金額，
@@ -399,7 +405,7 @@ const ALIASES = {
   "電子期": "電子期貨", "金融期": "金融期貨",
 };
 
-const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null, pmin: null, pmax: null, funds: null, onlyBuy: false, onlyDirect: false, watch: null };
+const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null, pmin: null, pmax: null, funds: null, onlyBuy: false, onlyDirect: false, onlyNight: false, watch: null };
 const $ = id => document.getElementById(id);
 const fmt = n => n == null ? "—" : Math.round(n).toLocaleString("zh-TW");
 const num4 = n => n.toLocaleString("zh-TW", { maximumFractionDigits: 4 });
@@ -597,6 +603,7 @@ function filtered() {
   const total = rows.length;
   let hidden = 0;
   if (state.onlyDirect) rows = rows.filter(r => r.direct);
+  if (state.onlyNight) rows = rows.filter(r => r.night);
   if (state.pmin != null || state.pmax != null) {
     rows = rows.filter(r => r.price != null &&
       (state.pmin == null || r.price >= state.pmin) && (state.pmax == null || r.price <= state.pmax));
@@ -670,6 +677,7 @@ function render() {
     const key = keyOf(r), on = starred.has(key);
     const star = `<button type="button" class="star ${on ? "on" : ""}" data-key="${esc(key)}" aria-pressed="${on}" aria-label="${on ? "調整" : "加入"}自選股：${esc(r.name)}" title="${on ? "已在自選股，點一下調整" : "加入自選股"}">${on ? "★" : "☆"}</button>`;
     const why = r.why ? `<div><span class="tag no">${esc(r.why)}</span></div>` : "";
+    const night = r.night ? `<div><span class="tag night">夜盤 ${esc(r.night)}</span></div>` : "";
     const fx = fxOf(r);
     const tick = r.tickAmt == null ? "" : `<b>${num4(r.tickAmt * L)}</b> ${esc(r.cur)}` +
       (r.cur !== "元" && fx ? `<div class="sub">約 ${num4(+(r.tickAmt * L * fx).toFixed(1))} 元</div>` : "") +
@@ -701,7 +709,7 @@ function render() {
     }
     const lotsCell = state.funds == null ? "" : `<td class="c-lots num" data-label="可買口數">${lots || "—"}</td>`;
     return `<tr>
-      <td class="c-name">${star}<span class="name">${highlight(r.name, terms)}</span>${tag}${code}${xq}${why}</td>
+      <td class="c-name">${star}<span class="name">${highlight(r.name, terms)}</span>${tag}${code}${xq}${night}${why}</td>
       <td class="c-under under">${under}</td>
       <td class="c-price num" data-label="最新收盤價">${price}</td>
       <td class="c-tick num" data-label="每跳金額">${tick}</td>
@@ -816,7 +824,8 @@ function bindEvents() {
   });
   $("clearFunds").addEventListener("click", () => { $("funds").value = ""; $("funds").dispatchEvent(new Event("input")); });
   $("onlyBuy").addEventListener("change", e => { state.onlyBuy = e.target.checked; render(); });
-  $("onlyDirect").checked = false;
+  $("onlyDirect").checked = $("onlyNight").checked = false;
+  $("onlyNight").addEventListener("change", e => { state.onlyNight = e.target.checked; render(); });
   $("onlyDirect").addEventListener("change", e => { state.onlyDirect = e.target.checked; render(); });
   $("body").addEventListener("click", e => { const b = e.target.closest(".star"); if (b) openDialog("pick", b.dataset.key); });
   $("watch").addEventListener("click", e => {

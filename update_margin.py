@@ -139,6 +139,12 @@ def tick_info(row):
     return {"tick": tick, "tickAmt": round(tick * row["mult"], 4), **({"tickSpan": span} if span else {})}
 
 
+def night_hours(row):
+    """夜盤（盤後交易時段）時間。出處：期交所各商品契約規格與股票期貨標的名單（2026-12-19 核對）。"""
+    late = row["cat"] in ("匯率", "個股期貨", "ETF期貨") or row["code"] in ("TJF", "GDF", "TGF")
+    return ("17:25" if late else "15:00") + "～次日 05:00"
+
+
 def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -207,7 +213,7 @@ def pick_quotes(records):
 
 
 def load_futures():
-    """期交所每日期貨行情。先用官網下載檔（當天就有），失敗才用 OpenAPI（會晚一天）。"""
+    """期交所每日期貨行情，回傳 (報價, 日期, 有夜盤的契約代號)。先用官網下載檔（當天就有），失敗才用 OpenAPI（會晚一天）。"""
     try:
         today = datetime.now(timezone(timedelta(hours=8)))
         form = {"down_type": "1", "commodity_id": "all",
@@ -217,18 +223,23 @@ def load_futures():
                                      headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=120) as r:
             text = r.read().decode("cp950", "replace")
+        table = list(csv.DictReader(io.StringIO(text), restkey="_"))
         recs = [(x["交易日期"].strip().replace("/", "-"), x["契約"].strip(), x["到期月份(週別)"].strip(),
                  num(x["收盤價"]), num(x["成交量"]), num(x["結算價"]))
-                for x in csv.DictReader(io.StringIO(text), restkey="_") if x["交易時段"] == "一般"]
+                for x in table if x["交易時段"] == "一般"]
         quotes, date = pick_quotes(recs)
         if len(quotes) >= 100:
-            return quotes, date
+            # 夜盤名單取最近一個有盤後行情的交易日，期交所增減商品時會自動跟著變
+            after = [(x["交易日期"], x["契約"].strip()) for x in table if x["交易時段"] == "盤後"]
+            last = max((d for d, _ in after), default=None)
+            return quotes, date, {c for d, c in after if d == last}
     except Exception as e:
         print("期貨行情下載檔失敗，改用 OpenAPI：", e)
+    table = fetch(TAIFEX + "DailyMarketReportFut")
     recs = [(roc_to_iso(x["Date"]), x["Contract"], x["ContractMonth(Week)"].strip(),
              num(x["Last"]), num(x["Volume"]), num(x["SettlementPrice"]))
-            for x in fetch(TAIFEX + "DailyMarketReportFut") if x["TradingSession"] == "一般"]
-    return pick_quotes(recs)
+            for x in table if x["TradingSession"] == "一般"]
+    return (*pick_quotes(recs), {x["Contract"] for x in table if x["TradingSession"] == "盤後"})
 
 
 def decimals(code, price):
@@ -312,9 +323,9 @@ def build(log=print):
         })
 
     log("抓取期貨收盤價…")
-    errors, price_dates, quotes = [], {}, {}
+    errors, price_dates, quotes, night = [], {}, {}, set()
     try:
-        quotes, qdate = load_futures()
+        quotes, qdate, night = load_futures()
         price_dates["期貨"] = qdate
     except Exception as e:
         errors.append(f"期貨收盤價抓取失敗：{e}")
@@ -368,8 +379,12 @@ def build(log=print):
         elif r["kind"] == "期貨" and not r["mult"] and r["cat"] != "利率":
             errors.append(f"「{r['name']}」是新商品，尚未設定每點價值，無法計算補保證金價位")
 
+    if quotes and not night:
+        errors.append("期交所行情沒有盤後資料，暫時無法判斷哪些商品有夜盤")
     for r in rows:
         r.update(tick_info(r))
+        if r["code"] in night:
+            r["night"] = night_hours(r)
         if r["kind"] == "期貨":
             if r["code"] in TICKS or r["cat"] in ("個股期貨", "ETF期貨") or r["name"] in NOT_DIRECT:
                 why = NOT_DIRECT.get(r["code"] or r["name"], "")
