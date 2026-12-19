@@ -3,18 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>期貨保證金查詢</title>
+<title>期貨保證金查詢 (老王查查)</title>
 <meta name="theme-color" content="#1f6feb">
 <!--__PWA_HEAD__-->
+<script>
+// 先套用上次選的風格，避免畫面先閃一下別的顏色
+try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].includes(t)) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 <style>
+  /* 風格：沒有 data-theme 時是「目前風格」，跟著手機或電腦的深淺色設定走 */
   :root {
+    color-scheme: light;
     --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e5e7eb;
-    --accent: #1f6feb; --accent-soft: #e8f0fe; --warn: #b45309; --warn-bg: #fff7ed;
+    --accent: #1f6feb; --accent-soft: #e8f0fe; --on-accent: #fff; --warn: #b45309; --warn-bg: #fff7ed;
+    --good: #15803d; --bad: #dc2626; --mark: #ffe58a;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f1218; --card: #171b23; --text: #e6e9ef; --muted: #9aa3b2; --line: #2a303c;
-            --accent: #5b9dff; --accent-soft: #1c2a44; --warn: #f0b46a; --warn-bg: #2a2117; }
+    :root:not([data-theme]) {
+      color-scheme: dark;
+      --bg: #0f1218; --card: #171b23; --text: #e6e9ef; --muted: #9aa3b2; --line: #2a303c;
+      --accent: #5b9dff; --accent-soft: #1c2a44; --warn: #f0b46a; --warn-bg: #2a2117;
+      --good: #4ade80; --bad: #f87171; --mark: #6b5a12;
+    }
   }
+  :root[data-theme="light"] {
+    --bg: #fff; --card: #fff; --text: #14171c; --muted: #5b6370; --line: #d9dde3;
+    --accent: #1a5fd0; --accent-soft: #edf3fd;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #000; --card: #0d0e10; --text: #f1f2f4; --muted: #a2a7b0; --line: #2c2f35;
+    --accent: #78aeff; --accent-soft: #14233b; --on-accent: #06142b; --warn: #f5bd74; --warn-bg: #241a0c;
+    --good: #4ade80; --bad: #ff8080; --mark: #665410;
+  }
+  /* AI 推薦：墨綠標題列、淺灰綠底，原始保證金用主色凸顯，長時間看數字比較不累 */
+  :root[data-theme="ai"] {
+    --bg: #eaf0ed; --card: #fbfdfc; --text: #15282a; --muted: #52686a; --line: #cddad5;
+    --accent: #0b6b62; --accent-soft: #dcebe6; --warn: #8a4b08; --warn-bg: #fbeed6;
+    --good: #12703a; --bad: #bb2a21; --mark: #f6d978;
+  }
+  [data-theme="ai"] body { background: linear-gradient(#0e3b3c, #0e3b3c) 0 0 / 100% var(--band, 110px) no-repeat var(--bg); }
+  [data-theme="ai"] .top { color: #f2f8f5; padding-bottom: 20px; }
+  [data-theme="ai"] .top .meta, [data-theme="ai"] .top .meta b, [data-theme="ai"] .top .status { color: #bcd3cc; }
+  [data-theme="ai"] .top .btn { background: #f2c14e; color: #1d2a1c; }
+  [data-theme="ai"] .top .spin { border-color: rgba(29,42,28,.3); border-top-color: #1d2a1c; }
+  [data-theme="ai"] .top .status.ok { color: #8fe3b0; }
+  [data-theme="ai"] .top .status.err { color: #ffb3a8; }
+  [data-theme="ai"] td.c-init { color: var(--accent); }
+  [data-theme="ai"] .themesel { color: #dcebe6; }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -22,6 +58,15 @@
   .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px;
           padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
   h1 { font-size: 22px; margin: 0 0 4px; }
+  h1 .by { font-size: .72em; font-weight: 600; opacity: .8; white-space: nowrap; }
+  .themesel { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .themesel select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
+                     font-size: 13px; font-family: inherit; }
+  .only { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .range .only input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
+  .only.off { opacity: .55; cursor: default; }
+  .xq { color: var(--muted); font-size: 12px; }
+  .xq b { color: var(--text); font-weight: 600; user-select: all; }
   .meta { color: var(--muted); font-size: 13px; }
   .meta b { color: var(--text); font-weight: 600; }
   .warn { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 8px 12px; margin-top: 12px; font-size: 13px; }
@@ -29,16 +74,15 @@
   .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
   .update { text-align: right; }
   .btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; font-size: 15px; font-weight: 600;
-         border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; font-family: inherit; }
+         border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); cursor: pointer; font-family: inherit; }
   .btn:hover { filter: brightness(1.08); }
   .btn:disabled { opacity: .65; cursor: progress; }
   .spin { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff;
           border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .status { font-size: 12.5px; color: var(--muted); margin-top: 6px; max-width: 360px; }
-  .status.ok { color: #15803d; }
-  .status.err { color: #dc2626; }
-  @media (prefers-color-scheme: dark) { .status.ok { color: #4ade80; } .status.err { color: #f87171; } }
+  .status.ok { color: var(--good); }
+  .status.err { color: var(--bad); }
 
   .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0 12px; }
   .search { flex: 1 1 320px; }
@@ -65,11 +109,10 @@
     body.acct td.c-price { min-width: 100px; max-width: 125px; }
     body.acct td.under { min-width: 110px; max-width: 170px; }
   }
-  .lack { color: #dc2626; font-weight: 700; }
+  .lack { color: var(--bad); font-weight: 700; }
   .lots-max b { font-size: 17px; }
   .call-n { color: var(--muted); font-size: 12px; }
   .call-n:not(:first-child) { margin-top: 5px; border-top: 1px dotted var(--line); padding-top: 4px; }
-  @media (prefers-color-scheme: dark) { .lack { color: #f87171; } }
   .dash { color: var(--muted); }
   .hint { color: var(--muted); font-size: 12px; }
   .btn-link { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 14px; padding: 4px 6px; font-family: inherit; }
@@ -78,8 +121,8 @@
   .chip { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px;
           padding: 5px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; font-family: inherit; }
   .chip .n { color: var(--muted); margin-left: 4px; }
-  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .chip.on .n { color: rgba(255,255,255,.8); }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .chip.on .n { color: inherit; opacity: .8; }
   .countbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 8px; }
   .count { color: var(--muted); font-size: 13px; margin: 0; }
   .sortsel { display: none; font-size: 14px; padding: 6px 8px; }
@@ -100,10 +143,8 @@
          color: var(--accent); margin-left: 6px; vertical-align: 1px; }
   .init { font-weight: 700; }
   .call-l, .call-s { white-space: nowrap; }
-  .call-l b { color: #15803d; } .call-s b { color: #dc2626; }
-  @media (prefers-color-scheme: dark) { .call-l b { color: #4ade80; } .call-s b { color: #f87171; } }
-  mark { background: #ffe58a; color: inherit; border-radius: 2px; padding: 0 1px; }
-  @media (prefers-color-scheme: dark) { mark { background: #6b5a12; } }
+  .call-l b { color: var(--good); } .call-s b { color: var(--bad); }
+  mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
   .notes { color: var(--muted); font-size: 12.5px; margin-top: 16px; line-height: 1.7; }
   .notes a { color: var(--accent); }
@@ -144,6 +185,8 @@
               background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
               box-shadow: 0 6px 24px rgba(0,0,0,.15); text-align: left; z-index: 10; }
     .status:empty { display: none; }
+    .themesel span { display: none; }
+    .themesel select { width: 92px; }
     .controls { margin-top: 14px; }
     .search { flex-basis: 100%; }
     .range { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
@@ -151,6 +194,8 @@
     .range-title, .range select { grid-column: 1 / -1; }
     .range input { width: 100%; }
     .range input.funds { width: 100%; grid-column: 1 / -1; }
+    .range .only { grid-column: 1 / -1; justify-self: start; padding: 4px 0; }
+    .range .only input { width: 20px; height: 20px; }
     .range .hint, .range .btn-link { grid-column: 1 / -1; justify-self: start; }
     .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }
     .chips::-webkit-scrollbar { display: none; }
@@ -185,11 +230,19 @@
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>期貨保證金查詢</h1>
+      <h1>期貨保證金查詢 <span class="by">(老王查查)</span></h1>
       <div class="meta" id="meta"></div>
     </div>
     <div class="update">
       <button class="btn" id="updateBtn" type="button"><span class="spin" hidden></span><span class="label">更新資料</span></button>
+      <label class="themesel"><span>風格</span>
+        <select id="theme" aria-label="頁面風格">
+          <option value="">目前風格</option>
+          <option value="light">白底</option>
+          <option value="dark">黑底</option>
+          <option value="ai">AI 推薦</option>
+        </select>
+      </label>
       <div class="status" id="status"></div>
     </div>
   </div>
@@ -225,13 +278,14 @@
 
   <div class="controls">
     <div class="search">
-      <input id="q" type="search" enterkeyhint="search" placeholder="商品名稱、股票代號或契約代號，例如：小台、2330、台積電">
+      <input id="q" type="search" enterkeyhint="search" placeholder="商品名稱、股票代號、契約或 XQ 代號，例如：小台、2330、FICDF">
     </div>
     <label class="lots">口數 <input id="lots" type="number" inputmode="numeric" min="1" value="1"></label>
   </div>
   <div class="range">
     <label class="range-title" for="funds">目前帳戶保證金</label>
     <input class="funds" id="funds" type="text" inputmode="numeric" placeholder="例如 200000 或 20萬">
+    <label class="only off" id="onlyWrap"><input id="onlyBuy" type="checkbox" disabled> 只顯示可買的商品</label>
     <button class="btn-link" id="clearFunds" type="button" hidden>清除金額</button>
     <span class="hint">新臺幣；輸入後會計算每個商品可買幾口、到什麼價位要補保證金。不會上傳或儲存</span>
   </div>
@@ -286,6 +340,8 @@
       有輸入「目前帳戶保證金」時，改用你的金額計算，並假設全部用在該商品、帳戶沒有其他部位；外幣計價商品以期交所參考匯率換算。
       個股期貨的維持保證金會隨價格變動，已一併計入。<br>
     ・收盤價為期貨一般交易時段（日盤）收盤價，取成交量最大的月份；當天沒有成交時顯示結算價。選擇權與已無交易的公債期貨沒有單一價格，故不顯示。<br>
+    ・XQ 代號：在 XQ 全球贏家輸入即可查詢，<b>*1 是近月</b>（*2 為次月），月份前多一個 N 是含夜盤；寫 XScript 時後面要加 .TF。
+      台指、小台、微台、電子、金融、那斯達克、台積電期已對照 XQ 官方網站或實際使用例，其餘依相同編碼規則並對照期貨商商品表產生，若查不到請以 XQ 軟體內的商品清單為準。<br>
     ・選擇權列出的是風險保證金 A / B / C 值，不是單口權利金。<br>
     ・資料來源：<a href="https://www.taifex.com.tw/cht/5/indexMarging" target="_blank" rel="noopener">臺灣期貨交易所</a>、證交所、櫃買中心 OpenAPI。
     <span id="modeNote"></span>
@@ -304,7 +360,7 @@ const ALIASES = {
   "電子期": "電子期貨", "金融期": "金融期貨",
 };
 
-const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null, pmin: null, pmax: null, funds: null };
+const state = { q: "", cat: "全部", lots: 1, sort: null, dir: 1, field: "init", min: null, max: null, pmin: null, pmax: null, funds: null, onlyBuy: false };
 const $ = id => document.getElementById(id);
 const fmt = n => n == null ? "—" : Math.round(n).toLocaleString("zh-TW");
 const num4 = n => n.toLocaleString("zh-TW", { maximumFractionDigits: 4 });
@@ -414,10 +470,14 @@ function score(r, terms) {
   return s;
 }
 
+// XQ 代號只比對開頭，避免輸入 TF 之類的短字時全部商品都被找出來
+const xqHit = (r, t) => t.startsWith("fi") && [r.xq, r.xqn].some(x => x && norm(x).startsWith(t.replace(/\.tf$/, "")));
+
 function filtered() {
   const terms = searchTerms();
   const L = Math.max(1, state.lots | 0);
   let rows = DATA.rows.filter(r => state.cat === "全部" || r.cat === state.cat);
+  let hidden = 0;
   if (state.pmin != null || state.pmax != null) {
     rows = rows.filter(r => r.price != null &&
       (state.pmin == null || r.price >= state.pmin) && (state.pmax == null || r.price <= state.pmax));
@@ -433,9 +493,14 @@ function filtered() {
   if (terms.length) {
     rows = rows.filter(r => {
       const hay = norm([r.name, r.code, r.ucode, r.uname, r.cat, r.level].join(" "));
-      return terms.every(t => hay.includes(t));
+      return terms.every(t => hay.includes(t) || xqHit(r, t));
     });
     rows.sort((a, b) => score(b, terms) - score(a, terms));
+  }
+  if (state.funds != null && state.onlyBuy) {
+    const all = rows.length;
+    rows = rows.filter(r => account(r)?.enough);
+    hidden = all - rows.length;
   }
   if (state.sort) {
     const col = ALL_COLS.find(c => c.key === state.sort);
@@ -447,7 +512,7 @@ function filtered() {
       return (col.num ? x - y : String(x).localeCompare(String(y), "zh-Hant")) * state.dir;
     });
   }
-  return { rows, terms };
+  return { rows, terms, hidden };
 }
 
 function renderHead() {
@@ -470,17 +535,20 @@ function renderChips() {
 }
 
 function render() {
-  const { rows, terms } = filtered();
+  const { rows, terms, hidden } = filtered();
   const L = Math.max(1, state.lots | 0);
   const fieldName = { init: "原始", maint: "維持", clear: "結算" }[state.field];
   const span = (label, a, b, f) => a == null && b == null ? "" : `・${label} ${a != null ? f(a) : "不限"}～${b != null ? f(b) : "不限"}`;
   const rangeTxt = span(fieldName, state.min, state.max, fmt) + span("收盤價", state.pmin, state.pmax, num4);
   $("count").textContent = `${rows.length} 筆` + rangeTxt + (L > 1 ? `・×${L} 口` : "")
-    + (state.funds != null ? `・帳戶 ${fmt(state.funds)} 元` : "");
+    + (state.funds != null ? `・帳戶 ${fmt(state.funds)} 元` : "")
+    + (hidden ? `・已隱藏 ${hidden} 筆買不起或無法試算的商品` : "");
+  $("empty").textContent = hidden ? `符合條件的 ${hidden} 筆商品，目前金額都買不起 ${L} 口。取消勾選「只顯示可買的商品」可全部顯示。` : "找不到符合的商品";
   $("empty").hidden = rows.length > 0;
   $("body").innerHTML = rows.map(r => {
     const tag = r.kind === "選擇權" ? '<span class="tag">選擇權</span>' : "";
     const code = r.code ? `<div class="sub">${highlight(r.code, terms)}・${esc(r.cat)}</div>` : `<div class="sub">${esc(r.cat)}</div>`;
+    const xq = r.xq ? `<div class="xq">XQ <b>${esc(r.xq)}</b>${r.xqn ? `・含夜盤 <b>${esc(r.xqn)}</b>` : ""}</div>` : "";
     const under = r.ucode ? `${highlight(r.ucode, terms)}<div class="sub">${highlight(r.uname, terms)}</div>` : "";
     const rate = v => r.cat === "個股期貨" ? `<div class="sub">${pct(v)}</div>` : "";
     const m = v => v == null ? null : v * L;
@@ -505,7 +573,7 @@ function render() {
     }
     const lotsCell = state.funds == null ? "" : `<td class="c-lots num" data-label="可買口數">${lots || "—"}</td>`;
     return `<tr>
-      <td class="c-name"><span class="name">${highlight(r.name, terms)}</span>${tag}${code}</td>
+      <td class="c-name"><span class="name">${highlight(r.name, terms)}</span>${tag}${code}${xq}</td>
       <td class="c-under under">${under}</td>
       <td class="c-level">${esc(r.level)}</td>
       <td class="c-price num" data-label="最新收盤價">${price}</td>
@@ -573,7 +641,24 @@ async function doUpdate() {
   }
 }
 
+const THEME_COLORS = { light: "#ffffff", dark: "#000000", ai: "#0e3b3c" };
+function applyTheme(v) {
+  const root = document.documentElement;
+  if (THEME_COLORS[v]) root.dataset.theme = v; else { v = ""; delete root.dataset.theme; }
+  $("theme").value = v;
+  document.querySelector('meta[name="theme-color"]').content = THEME_COLORS[v] || "#1f6feb";
+}
+
 function bindEvents() {
+  applyTheme(document.documentElement.dataset.theme || "");
+  $("theme").addEventListener("change", e => {
+    applyTheme(e.target.value);
+    try { localStorage.setItem("theme", e.target.value); } catch (err) {}
+  });
+  // AI 推薦風格的標題色帶要剛好包住標題區
+  const top = document.querySelector(".top");
+  const band = () => document.body.style.setProperty("--band", top.offsetTop + top.offsetHeight + "px");
+  new ResizeObserver(band).observe(top); band();
   $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
   $("q").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
   $("lots").addEventListener("input", e => { state.lots = +e.target.value || 1; render(); });
@@ -592,12 +677,18 @@ function bindEvents() {
     const v = parseAmt($("funds").value);
     $("funds").style.borderColor = Number.isNaN(v) ? "#dc2626" : "";
     $("clearFunds").hidden = !$("funds").value;
+    const had = state.funds != null;
     state.funds = Number.isNaN(v) ? null : v;
+    const has = state.funds != null;
+    if (has !== had) $("onlyBuy").checked = state.onlyBuy = has; // 一輸入金額就先打勾，之後尊重使用者的選擇
+    $("onlyBuy").disabled = !has;
+    $("onlyWrap").classList.toggle("off", !has);
     if (state.funds == null && state.sort === "lots") { state.sort = null; state.dir = 1; }
     document.body.classList.toggle("acct", state.funds != null);
     renderHead(); render();
   });
   $("clearFunds").addEventListener("click", () => { $("funds").value = ""; $("funds").dispatchEvent(new Event("input")); });
+  $("onlyBuy").addEventListener("change", e => { state.onlyBuy = e.target.checked; render(); });
   const onRange = () => {
     [state.min, state.max] = readRange("min", "max", "clearRange");
     [state.pmin, state.pmax] = readRange("pmin", "pmax", "clearPrice");

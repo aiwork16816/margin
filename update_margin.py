@@ -88,6 +88,20 @@ CONTRACTS = {
 PRICE_PROXY = {"MXFFX": ("MTX", "參考小型臺指")}
 
 
+# XQ 有「含夜盤」（月份前加 N）寫法、且查得到實際使用例的商品
+XQ_NIGHT = {"TX", "MTX", "TMF"}
+
+
+def xq_code(code, cat):
+    """XQ 全球贏家的近月商品代號：FI + 期交所代號 + *1。
+    個股／ETF 期貨用完整代號（CDF -> FICDF*1），其他三碼商品要去掉尾碼 F（UNF -> FIUN*1）。
+    2026-12-19 以 XQ 官方論壇、說明頁與元大期貨商品表比對；MXFFX 查無代號，不提供。"""
+    if not code or code == "MXFFX":
+        return {}
+    base = "FI" + (code[:-1] if cat not in ("個股期貨", "ETF期貨") and len(code) == 3 and code.endswith("F") else code)
+    return {"xq": base + "*1", **({"xqn": base + "N*1"} if code in XQ_NIGHT else {})}
+
+
 def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -303,6 +317,7 @@ def build(log=print):
         })
 
     for r in rows:
+        r.update(xq_code(r["code"], r["cat"]))
         src, note = PRICE_PROXY.get(r["code"], (r["code"], ""))
         q = quotes.get(src)
         if q:

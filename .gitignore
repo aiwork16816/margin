@@ -5,3 +5,7 @@ __pycache__/
 
 # 個人筆記，不公開
 提出的需求紀錄.txt
+需求紀錄 log*.xlsx
+~$*.xlsx
+log_request.py
+.claude/
