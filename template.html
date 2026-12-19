@@ -82,6 +82,17 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
   .dlg-lists input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
   .dlg-new { display: flex; gap: 8px; margin-top: 10px; }
   .dlg-new input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 16px; font-family: inherit; }
+  #sync { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
+  #sync p { margin: 6px 0; font-size: 13.5px; line-height: 1.65; }
+  .qr { background: #fff; border-radius: 10px; margin: 10px auto; width: min(300px, 100%); }
+  .qr svg { display: block; width: 100%; height: auto; }
+  .sync-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0; }
+  .sync-box { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+  .sync-list { margin: 8px 0; padding: 8px 12px; background: var(--bg); border-radius: 8px; font-size: 14px; max-height: 30vh; overflow: auto; overflow-wrap: anywhere; }
+  .btn.alt { background: var(--accent-soft); color: var(--accent); }
+  .sync-msg { font-size: 13px; min-height: 20px; color: var(--good); }
+  .sync-msg.err { color: var(--bad); }
+  [hidden] { display: none !important; }
   .dlg-err { color: var(--bad); font-size: 13px; min-height: 20px; margin-top: 4px; }
   .dlg-foot { text-align: right; }
   .ticks { border-collapse: collapse; margin-top: 6px; font-size: 13px; width: auto; }
@@ -371,13 +382,49 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
     <div class="dlg-foot"><button class="btn-link" id="dlgClose" type="button">完成</button></div>
   </dialog>
 
+  <dialog id="sync" aria-labelledby="syncTitle">
+    <div class="dlg-title" id="syncTitle"></div>
+    <div id="syncSend">
+      <div id="syncHas">
+        <p id="syncInfo"></p>
+        <div class="qr" id="qr"></div>
+        <div class="sync-btns">
+          <button class="btn" id="copyLink" type="button">複製連結</button>
+          <button class="btn alt" id="shareLink" type="button" hidden>分享…</button>
+        </div>
+      </div>
+      <div class="sync-box">
+        <b>從其他裝置接收</b>
+        <p>在另一台裝置按「複製連結」，傳給自己後貼到這裡：</p>
+        <form class="dlg-new" id="pasteForm">
+          <input id="pasteLink" type="text" autocomplete="off" aria-label="自選股連結" placeholder="貼上自選股連結">
+          <button class="btn" type="submit">接收</button>
+        </form>
+      </div>
+    </div>
+    <div id="syncGet" hidden>
+      <p>收到以下自選股目錄：</p>
+      <div class="sync-list" id="getList"></div>
+      <p id="getHelp"></p>
+      <div class="sync-btns">
+        <button class="btn" id="getMerge" type="button"></button>
+        <button class="btn alt" id="getReplace" type="button">改成跟對方一樣</button>
+      </div>
+      <p class="hint" id="iosHint" hidden>如果你平常是從 iPhone 主畫面的圖示開啟本站，它和 Safari 的自選股是分開的。請先
+        <button class="btn-link" id="getCopy" type="button">複製連結</button>，再開啟主畫面的圖示，按「⇄ 傳送／接收」貼上。</p>
+    </div>
+    <div class="sync-msg" id="syncMsg" role="status"></div>
+    <div class="dlg-foot"><button class="btn-link" id="syncClose" type="button">關閉</button></div>
+  </dialog>
+
   <div class="notes">
     ・買賣管道：本頁商品都在臺灣期貨交易所掛牌，屬於<b>國內期貨</b>，在期貨商或可辦理期貨業務的證券商開<b>國內期貨帳戶</b>就能買賣，不需要海外期貨帳戶（美國道瓊、那斯達克、日本東證等也一樣）。
       例外：「客製化小型臺指」要先請期貨商申請掛牌；「GBF」公債期貨已廢止。個別券商的下單系統不一定每檔都開放，請以你的券商為準。<br>
     ・每跳金額：價格跳動 1 個最小單位（tick）時，賺或賠的金額，未計手續費與稅。個股與 ETF 期貨依最新收盤價所在的區間計算，<b>價格跨過區間，每跳金額就會改變</b>：
     <table class="ticks" id="tickTable"></table>
     ・夜盤：即期交所的「盤後交易時段」，名單依期交所每日行情自動更新。到期契約的最後交易日多半沒有夜盤或提早收盤。臺指選擇權也有夜盤，但本頁只列它的保證金參考值，所以不列入篩選。<br>
-    ・自選股只存在這台裝置的瀏覽器裡，手機和電腦不會同步；清除瀏覽資料會一併刪除。<br>
+    ・自選股存在各裝置的瀏覽器裡，不會自動同步。要傳到另一台，按自選股旁的「⇄ 傳送／接收」，用 QR Code 或連結傳送；修改後要再傳一次。資料直接放在連結裡，不會存到任何伺服器。
+      清除瀏覽資料會刪除自選股，把連結存起來就能當備份。<br>
     ・保證金金額單位為新臺幣元（黃金期貨、匯率期貨等以其契約計價幣別為準，請以期交所公告為準）。<br>
     ・個股期貨保證金：期交所只公告「比例」，本頁以 <b>期貨收盤價 × 契約股數（一般 2,000 股、小型 100 股）× 比例</b> 估算金額，
       除權息調整後的契約股數可能不同，實際以期貨商計算為準。<br>
@@ -393,6 +440,9 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
   </div>
 </div>
 
+<script>
+/*__QRCODE__*/
+</script>
 <script>
 // local：電腦本機版（資料內嵌，更新靠 server.py）；web：GitHub Pages 手機版（讀 data.json）
 const MODE = /*__MODE__*/"local";
@@ -464,7 +514,7 @@ function renderWatch() {
   const known = new Set(DATA.rows.map(keyOf)), cur = curWatch();
   $("watch").innerHTML = `<span class="wlabel">自選股</span>` + watch.map(w =>
     `<button type="button" class="chip ${w === cur ? "on" : ""}" data-id="${esc(w.id)}" aria-pressed="${w === cur}">★ ${esc(w.name)}<span class="n">${w.items.filter(k => known.has(k)).length}</span></button>`
-  ).join("") + `<button type="button" class="chip add" data-add="1">＋ 新增目錄</button>`;
+  ).join("") + `<button type="button" class="chip add" data-add="1">＋ 新增目錄</button><button type="button" class="chip add" data-sync="1">⇄ 傳送／接收</button>`;
   $("watchbar").hidden = !cur;
   const gone = cur ? cur.items.filter(k => !known.has(k)) : [];
   $("watchbar").innerHTML = !cur ? "" : `<span>正在看自選股「<b>${esc(cur.name)}</b>」</span>
@@ -499,11 +549,117 @@ function submitDialog() {
   if (loadWatch().some(w => w.name === name && !(dlg.mode === "rename" && w.id === dlg.id))) return fail("已經有同名的目錄");
   const ok = editWatch(list => {
     if (dlg.mode === "rename") { const w = list.find(x => x.id === dlg.id); if (w) w.name = name; }
-    else list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, items: dlg.mode === "pick" ? [dlg.key] : [] });
+    else list.push({ id: newId(), name, items: dlg.mode === "pick" ? [dlg.key] : [] });
   });
   if (!ok) return fail("無法儲存：瀏覽器不允許存資料（可能是無痕模式）");
   if (dlg.mode === "pick") { $("dlgName").value = ""; $("dlgErr").textContent = ""; renderDialogLists(); }
   else $("dlg").close();
+}
+
+// ---------- 自選股傳送：內容直接編進網址 # 後面，瀏覽器不會把它送給伺服器 ----------
+const SITE_URL = "https://aiwork16816.github.io/margin/";
+const QR_MAX = 700; // 約 120 檔；實測超過 700 字元 QR Code 太密，會掃不出來
+function checksum(s) { // 驗證連結有沒有被截斷
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
+function packWatch(list) {
+  const bytes = new TextEncoder().encode(JSON.stringify(list.map(w => [w.name, w.items.join(",")])));
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const body = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return checksum(body) + body;
+}
+// 回傳 [{ name, items }]；不是自選股連結回傳 null，內容損壞就丟出錯誤
+function unpackWatch(text) {
+  const m = String(text).match(/#w1=([\w-]*)/);
+  if (!m) return null;
+  const body = m[1].slice(8);
+  if (!body || checksum(body) !== m[1].slice(0, 8)) throw new Error("連結不完整，請重新複製整段連結");
+  const bin = atob(body.replace(/-/g, "+").replace(/_/g, "/"));
+  const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+  return mergeLists([], raw.map(([name, items]) => ({ name: String(name).trim().slice(0, 20) || "未命名", items: String(items).split(",").filter(Boolean) })));
+}
+// 同名目錄合併、商品不重複
+function mergeLists(base, add) {
+  const out = base.map(w => ({ ...w, items: [...w.items] }));
+  for (const w of add) {
+    let t = out.find(x => x.name === w.name);
+    if (!t) out.push(t = { id: newId(), name: w.name, items: [] });
+    t.items = [...new Set([...t.items, ...w.items])];
+  }
+  return out;
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const watchLink = list => SITE_URL + "#w1=" + packWatch(list);
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  const t = document.createElement("textarea"); // 直接開檔時沒有剪貼簿權限，改用舊方法
+  t.value = text; t.style.cssText = "position:fixed;opacity:0";
+  $("sync").append(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  t.remove();
+  return ok;
+}
+function syncMsg(text, err) { $("syncMsg").textContent = text; $("syncMsg").classList.toggle("err", !!err); }
+
+let incoming = null;
+function openSync(list) { // 有 list 是接收畫面，沒有是傳送畫面
+  incoming = list || null;
+  syncMsg("");
+  $("syncSend").hidden = !!list;
+  $("syncGet").hidden = !list;
+  const size = l => new Set(l.flatMap(w => w.items)).size;
+  if (list) {
+    $("syncTitle").textContent = "接收自選股";
+    $("getList").innerHTML = list.map(w => `<div>★ ${esc(w.name)}（${w.items.length} 檔）</div>`).join("");
+    $("getMerge").textContent = watch.length ? "加入，保留原有的" : "匯入";
+    $("getReplace").hidden = !watch.length;
+    $("getHelp").textContent = watch.length ? `這台裝置已有 ${watch.length} 個目錄。「加入」會合併同名目錄；「改成跟對方一樣」會先刪除這台原有的目錄。` : "";
+    $("iosHint").hidden = !(MODE === "web" && navigator.standalone === false);
+  } else {
+    watch = loadWatch();
+    $("syncTitle").textContent = "傳送／接收自選股";
+    $("syncHas").hidden = !watch.length;
+    if (watch.length) {
+      const link = watchLink(watch), small = link.length <= QR_MAX;
+      $("qr").hidden = !small;
+      if (small) {
+        const q = qrcode(0, "L"); q.addData(link, "Byte"); q.make();
+        $("qr").innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+      }
+      $("syncInfo").textContent = `這台有 ${watch.length} 個目錄、${size(watch)} 檔商品。` +
+        (small ? "用另一台手機的相機掃描，或複製連結傳給自己，在另一台打開。" : "自選股較多，QR Code 會太密不好掃，請複製連結傳給自己，在另一台打開。");
+      $("shareLink").hidden = !navigator.share;
+    }
+  }
+  if (!$("sync").open) $("sync").showModal();
+}
+function receive(text) {
+  const list = unpackWatch(text);
+  if (!list) throw new Error("這不是自選股連結，請貼上「複製連結」取得的整段文字");
+  if (!list.length) throw new Error("連結裡沒有自選股目錄");
+  openSync(list);
+}
+function applyIncoming(replace) {
+  if (replace && !confirm(`確定刪除這台裝置原有的 ${watch.length} 個目錄，改成跟對方一樣？無法復原。`)) return;
+  const list = incoming;
+  if (!editWatch(cur => { cur.splice(0, cur.length, ...mergeLists(replace ? [] : cur, list)); }))
+    return syncMsg("無法儲存：瀏覽器不允許存資料（可能是無痕模式）", true);
+  $("sync").close();
+  setStatus(`已匯入 ${list.length} 個自選股目錄`, "ok", true);
+}
+// 從連結或 QR Code 開啟：讀完就把網址清乾淨，重新整理才不會再問一次
+function receiveFromUrl() {
+  if (!location.hash.startsWith("#w1=")) return false;
+  const text = location.hash;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  try { if ($("dlg").open) $("dlg").close(); receive(text); }
+  catch (e) { setStatus("自選股連結無法讀取：連結不完整，請重新複製或掃描。", "err"); }
+  return true;
 }
 
 const fxOf = r => r.cur === "元" ? 1 : (DATA.fx || {})[r.cur];
@@ -831,6 +987,7 @@ function bindEvents() {
   $("watch").addEventListener("click", e => {
     const b = e.target.closest(".chip"); if (!b) return;
     if (b.dataset.add) return openDialog("new");
+    if (b.dataset.sync) return openSync();
     state.watch = state.watch === b.dataset.id ? null : b.dataset.id;
     if (state.watch) state.cat = "全部"; // 先看到整個目錄，再由使用者自己縮小範圍
     renderChips(); renderWatch(); render();
@@ -856,10 +1013,25 @@ function bindEvents() {
   });
   $("dlgForm").addEventListener("submit", e => { e.preventDefault(); submitDialog(); });
   $("dlgClose").addEventListener("click", () => $("dlg").close());
-  $("dlg").addEventListener("click", e => { if (e.target === $("dlg") && e.detail) { // 點視窗外面關閉
-    const b = $("dlg").getBoundingClientRect();
-    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) $("dlg").close();
+  for (const d of [$("dlg"), $("sync")]) d.addEventListener("click", e => { if (e.target === d && e.detail) { // 點視窗外面關閉
+    const b = d.getBoundingClientRect();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) d.close();
   } });
+  const copyLink = async list => {
+    const ok = await copyText(watchLink(list));
+    syncMsg(ok ? "已複製，可貼到 LINE 或 Email 傳給自己" : "無法自動複製，請改用 QR Code 或分享", !ok);
+  };
+  $("copyLink").addEventListener("click", () => copyLink(watch));
+  $("getCopy").addEventListener("click", () => copyLink(incoming));
+  $("shareLink").addEventListener("click", () => navigator.share({ title: "我的期貨自選股", url: watchLink(watch) }).catch(() => {}));
+  $("pasteForm").addEventListener("submit", e => {
+    e.preventDefault();
+    try { receive($("pasteLink").value); $("pasteLink").value = ""; } catch (err) { syncMsg(err.message, true); }
+  });
+  $("getMerge").addEventListener("click", () => applyIncoming(false));
+  $("getReplace").addEventListener("click", () => applyIncoming(true));
+  $("syncClose").addEventListener("click", () => $("sync").close());
+  window.addEventListener("hashchange", () => { if (DATA) receiveFromUrl(); });
   window.addEventListener("storage", e => { if (e.key === "watchlists" && DATA) { watch = loadWatch(); renderWatch(); render(); } });
   const onRange = () => {
     [state.min, state.max] = readRange("min", "max", "clearRange");
@@ -889,7 +1061,7 @@ function bindEvents() {
     renderHead(); render();
   });
   document.addEventListener("keydown", e => {
-    if ($("dlg").open) return;
+    if (document.querySelector("dialog[open]")) return;
     if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); $("q").select(); }
     if (e.key === "Escape") { $("q").value = ""; state.q = ""; render(); }
   });
@@ -918,9 +1090,10 @@ async function init() {
     return;
   }
 
-  const h = decodeURIComponent(location.hash.slice(1));
+  const h = location.hash.startsWith("#w1=") ? "" : decodeURIComponent(location.hash.slice(1));
   if (h) { $("q").value = h; state.q = h; }
   renderAll();
+  receiveFromUrl();
 }
 init();
 </script>

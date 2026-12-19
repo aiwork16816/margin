@@ -24,6 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "template.html"
+QR_LIB = HERE / "vendor" / "qrcode.js"          # 自選股傳送用的 QR Code 產生器（MIT 授權）
 OUTPUT = HERE / "期貨保證金查詢.html"          # 電腦本機版（資料內嵌）
 SITE = HERE / "docs"                          # 手機版 / GitHub Pages 網站
 DATA_JSON = SITE / "data.json"
@@ -415,7 +416,7 @@ def build(log=print):
     SITE.mkdir(exist_ok=True)
     DATA_JSON.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
-    template = TEMPLATE.read_text(encoding="utf-8")
+    template = TEMPLATE.read_text(encoding="utf-8").replace("/*__QRCODE__*/", QR_LIB.read_text(encoding="utf-8"))
     # 電腦本機版：資料內嵌，可直接雙擊開啟
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     OUTPUT.write_text(template.replace("/*__DATA__*/null", payload), encoding="utf-8")
