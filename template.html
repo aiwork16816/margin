@@ -71,6 +71,10 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
   .star.on { color: #e0a100; }
   .star:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .watch .wlabel { align-self: center; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .watch .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .watchsel { flex: 0 1 280px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px;
+              background: var(--card); color: var(--text); font-size: 16px; font-family: inherit; }
+  .watchsel.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
   .chip.add { border-style: dashed; color: var(--accent); }
   .watchbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: -4px 0 10px; font-size: 13.5px; }
   dialog { width: min(400px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
@@ -234,6 +238,8 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
     .range .hint, .range .btn-link { grid-column: 1 / -1; justify-self: start; }
     .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }
     .chips::-webkit-scrollbar { display: none; }
+    .chips.watch { flex-wrap: wrap; overflow: visible; margin: 0 0 12px; padding: 0; }
+    .watchsel { flex: 1 1 200px; }
     .sortsel { display: block; }
 
     .card { background: none; border: 0; overflow: visible; }
@@ -507,14 +513,20 @@ function editWatch(fn) {
   renderWatch(); render();
   return true;
 }
+const WATCH_CHIPS_MAX = 3;
 const curWatch = () => watch.find(w => w.id === state.watch) || null;
 
 function renderWatch() {
   if (state.watch && !curWatch()) state.watch = null;
   const known = new Set(DATA.rows.map(keyOf)), cur = curWatch();
-  $("watch").innerHTML = `<span class="wlabel">自選股</span>` + watch.map(w =>
-    `<button type="button" class="chip ${w === cur ? "on" : ""}" data-id="${esc(w.id)}" aria-pressed="${w === cur}">★ ${esc(w.name)}<span class="n">${w.items.filter(k => known.has(k)).length}</span></button>`
-  ).join("") + `<button type="button" class="chip add" data-add="1">＋ 新增目錄</button><button type="button" class="chip add" data-sync="1">⇄ 傳送／接收</button>`;
+  const count = w => w.items.filter(k => known.has(k)).length;
+  // 目錄多時改用下拉選單，避免佔掉太多畫面
+  $("watch").innerHTML = `<span class="wlabel">自選股</span>` + (watch.length > WATCH_CHIPS_MAX
+    ? `<select class="watchsel ${cur ? "on" : ""}" id="watchSel" aria-label="選擇自選股目錄"><option value="">${cur ? "回到全部商品" : `選擇目錄（共 ${watch.length} 個）`}</option>` +
+      watch.map(w => `<option value="${esc(w.id)}" ${w === cur ? "selected" : ""}>★ ${esc(w.name)}（${count(w)}）</option>`).join("") + `</select>`
+    : watch.map(w =>
+    `<button type="button" class="chip ${w === cur ? "on" : ""}" data-id="${esc(w.id)}" aria-pressed="${w === cur}">★ ${esc(w.name)}<span class="n">${count(w)}</span></button>`
+  ).join("")) + `<button type="button" class="chip add" data-add="1">＋ 新增目錄</button><button type="button" class="chip add" data-sync="1">⇄ 傳送／接收</button>`;
   $("watchbar").hidden = !cur;
   const gone = cur ? cur.items.filter(k => !known.has(k)) : [];
   $("watchbar").innerHTML = !cur ? "" : `<span>正在看自選股「<b>${esc(cur.name)}</b>」</span>
@@ -984,14 +996,18 @@ function bindEvents() {
   $("onlyNight").addEventListener("change", e => { state.onlyNight = e.target.checked; render(); });
   $("onlyDirect").addEventListener("change", e => { state.onlyDirect = e.target.checked; render(); });
   $("body").addEventListener("click", e => { const b = e.target.closest(".star"); if (b) openDialog("pick", b.dataset.key); });
+  const pickWatch = id => {
+    state.watch = id;
+    if (id) state.cat = "全部"; // 先看到整個目錄，再由使用者自己縮小範圍
+    renderChips(); renderWatch(); render();
+  };
   $("watch").addEventListener("click", e => {
     const b = e.target.closest(".chip"); if (!b) return;
     if (b.dataset.add) return openDialog("new");
     if (b.dataset.sync) return openSync();
-    state.watch = state.watch === b.dataset.id ? null : b.dataset.id;
-    if (state.watch) state.cat = "全部"; // 先看到整個目錄，再由使用者自己縮小範圍
-    renderChips(); renderWatch(); render();
+    pickWatch(state.watch === b.dataset.id ? null : b.dataset.id);
   });
+  $("watch").addEventListener("change", e => { if (e.target.id === "watchSel") { pickWatch(e.target.value || null); $("watchSel").focus(); } });
   $("watchbar").addEventListener("click", e => {
     const act = e.target.dataset.act, cur = curWatch(); if (!act || !cur) return;
     if (act === "rename") return openDialog("rename");
