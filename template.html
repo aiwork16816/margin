@@ -59,6 +59,8 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
           padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
   h1 { font-size: 22px; margin: 0 0 4px; }
   h1 .by { font-size: .72em; font-weight: 600; opacity: .8; white-space: nowrap; }
+  h1 .ver { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  [data-theme="ai"] h1 .ver { color: #bcd3cc; }
   .themesel { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--muted); }
   .themesel select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
                      font-size: 13px; font-family: inherit; }
@@ -272,7 +274,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>期貨保證金查詢 <span class="by">(老王查查)</span></h1>
+      <h1>期貨保證金查詢 <span class="by">(老王查查)</span> <span class="ver">Ver __APP_VERSION__</span></h1>
       <div class="meta" id="meta"></div>
     </div>
     <div class="update">
@@ -445,8 +447,7 @@ try { const t = localStorage.getItem("theme"); if (["light", "dark", "ai"].inclu
       台指、小台、微台、電子、金融、那斯達克、台積電期已對照 XQ 官方網站或實際使用例，其餘依相同編碼規則並對照期貨商商品表產生，若查不到請以 XQ 軟體內的商品清單為準。<br>
     ・選擇權列出的是風險保證金 A / B / C 值，不是單口權利金。<br>
     ・資料來源：<a href="https://www.taifex.com.tw/cht/5/indexMarging" target="_blank" rel="noopener">臺灣期貨交易所</a>、證交所、櫃買中心 OpenAPI。
-    <span id="modeNote"></span><br>
-    ・網頁版本：<b id="appVer"></b>（手機和電腦顯示相同，就是同一版）
+    <span id="modeNote"></span>
   </div>
 </div>
 
@@ -1000,7 +1001,7 @@ function bindEvents() {
   // AI 推薦風格的標題色帶要剛好包住標題區
   const top = document.querySelector(".top");
   const band = () => document.body.style.setProperty("--band", top.offsetTop + top.offsetHeight + "px");
-  new ResizeObserver(band).observe(top); band();
+  new ResizeObserver(band).observe(top, { box: "border-box" }); band();
   $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
   $("q").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
   $("lots").addEventListener("input", e => { state.lots = +e.target.value || 1; render(); });
@@ -1123,7 +1124,6 @@ function bindEvents() {
 }
 
 async function init() {
-  $("appVer").textContent = APP_VERSION;
   $("reloadBtn").addEventListener("click", () => location.reload());
   $("modeNote").textContent = MODE === "web"
     ? "雲端資料於交易日自動更新，按「更新資料」可讀取最新一版。"

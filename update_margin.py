@@ -16,6 +16,7 @@ import io
 import json
 import math
 import re
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -25,6 +26,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "template.html"
+VERSION_FILE = HERE / "version.json"           # 網頁版本號
 QR_LIB = HERE / "vendor" / "qrcode.js"          # 自選股傳送用的 QR Code 產生器（MIT 授權）
 OUTPUT = HERE / "期貨保證金查詢.html"          # 電腦本機版（資料內嵌）
 SITE = HERE / "docs"                          # 手機版 / GitHub Pages 網站
@@ -145,6 +147,27 @@ def night_hours(row):
     """夜盤（盤後交易時段）時間。出處：期交所各商品契約規格與股票期貨標的名單（2026-12-19 核對）。"""
     late = row["cat"] in ("匯率", "個股期貨", "ETF期貨") or row["code"] in ("TJF", "GDF", "TGF")
     return ("17:25" if late else "15:00") + "～次日 05:00"
+
+
+def page_version(digest):
+    """網頁版本號。和上次 commit 的網頁內容不同時，最後一碼自動加 1；只更新保證金資料不會變。
+    以 commit 為基準，開發時重複產生網頁不會一直跳號。要改大版本，直接把 version.json 的 version 改大。"""
+    def parts(v):
+        return [int(n) for n in v.split(".")]
+    now = json.loads(VERSION_FILE.read_text(encoding="utf-8"))
+    try:
+        out = subprocess.run(["git", "show", "HEAD:version.json"], cwd=HERE, capture_output=True, check=True).stdout
+        old = json.loads(out.decode("utf-8"))
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        old = None  # 沒有 git 或還沒有 commit 過：沿用檔案裡的版本
+    version = now["version"]
+    if old and old["hash"] != digest:
+        a, b, c = parts(old["version"])
+        version = max(f"{a}.{b}.{c + 1}", version, key=parts)
+    new = {"version": version, "hash": digest}
+    if new != now:
+        VERSION_FILE.write_text(json.dumps(new) + "\n", encoding="utf-8")
+    return version
 
 
 def fetch(url):
@@ -405,8 +428,8 @@ def build(log=print):
 
     margin_dates = sorted({r["date"] for r in rows if r["cat"] != "利率"})
     template = TEMPLATE.read_text(encoding="utf-8").replace("/*__QRCODE__*/", QR_LIB.read_text(encoding="utf-8"))
-    # 網頁版本：程式有改才會變。手機用 data.json 裡的版本比對，發現不同就換成新版網頁
-    app = hashlib.sha1(template.encode("utf-8")).hexdigest()[:6]
+    # 手機用 data.json 裡的版本比對，發現不同就換成新版網頁
+    app = page_version(hashlib.sha1(template.encode("utf-8")).hexdigest()[:12])
     template = template.replace("__APP_VERSION__", app)
     data = {
         "app": app,

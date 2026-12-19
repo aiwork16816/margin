@@ -34,6 +34,7 @@ XQ 代號由 `xq_code()` 產生：個股／ETF 期貨為 `FI`＋完整代號（`
 |---|---|
 | `update_margin.py` | 抓資料，產生網頁 |
 | `template.html` | 網頁樣板（電腦版、手機版共用） |
+| `version.json` | 網頁版本號（顯示在標題後方）。網頁內容有改時，執行 `update_margin.py` 會自動加 0.0.1，要跟著一起 commit |
 | `vendor/qrcode.js` | QR Code 產生器 [qrcode-generator](https://www.npmjs.com/package/qrcode-generator) 1.4.4（MIT 授權），產生網頁時內嵌 |
 | `docs/` | 手機版網站（GitHub Pages 從這裡發布） |
 | `server.py`、`啟動保證金查詢.bat` | 電腦本機版：雙擊 bat 開啟，網頁上的按鈕可直接抓最新資料 |
