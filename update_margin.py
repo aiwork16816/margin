@@ -84,6 +84,25 @@ CONTRACTS = {
     "英鎊兌美元期貨": ("XBF", 20000, "美元"),
     "澳幣兌美元期貨": ("XAF", 25000, "美元"),
 }
+# 最小跳動點（1 個 tick）。出處同上，各商品契約規格的「最小升降單位」
+TICKS = {
+    "TE": 0.05, "ZEF": 0.05, "TF": 0.2, "ZFF": 0.2, "GTF": 0.05, "SHF": 0.05,
+    "TJF": 0.25, "SPF": 0.25, "SXF": 0.5, "GDF": 0.1, "TGF": 0.5, "BRF": 0.5,
+    "RTF": 0.0001, "RHF": 0.0001, "XEF": 0.0001, "XJF": 0.01, "XBF": 0.0001, "XAF": 0.0001,
+    **dict.fromkeys(("TX", "MTX", "MXFFX", "TMF", "M1F", "XIF", "G2F", "E4F", "BTF", "SOF", "UDF", "UNF", "F1F"), 1),
+}
+# 個股、ETF 期貨的跳動點隨價格分級：(未滿此價格, 跳動點)
+# 出處：https://www.taifex.com.tw/cht/2/sTF （500～2500 元為 1 元是 2026-07-06 新制）
+STOCK_TICKS = [(10, 0.01), (50, 0.05), (100, 0.1), (500, 0.5), (2500, 1), (math.inf, 5)]
+ETF_TICKS = [(50, 0.01), (math.inf, 0.05)]
+
+# 不能像一般商品直接下單的契約。其餘都是期交所掛牌的國內期貨，證券商與期貨商都能受託
+# （金管會 102.9.27 金管證期字第 10200251411 號令：業務範圍為國內期貨及選擇權契約）
+NOT_DIRECT = {
+    "MXFFX": "需先請期貨商申請掛牌",
+    "GBF": "契約已廢止，無法交易",
+}
+
 # 沒有自己的公開報價、改參考其他商品價格的契約
 PRICE_PROXY = {"MXFFX": ("MTX", "參考小型臺指")}
 
@@ -100,6 +119,24 @@ def xq_code(code, cat):
         return {}
     base = "FI" + (code[:-1] if cat not in ("個股期貨", "ETF期貨") and len(code) == 3 and code.endswith("F") else code)
     return {"xq": base + "*1", **({"xqn": base + "N*1"} if code in XQ_NIGHT else {})}
+
+
+def tick_info(row):
+    """1 個 tick 的大小、每口金額（以契約計價幣別），個股／ETF 期貨另附適用的價格區間。"""
+    if row["cat"] in ("個股期貨", "ETF期貨"):
+        if not row.get("price"):
+            return {}
+        low = 0
+        for high, tick in STOCK_TICKS if row["cat"] == "個股期貨" else ETF_TICKS:
+            if row["price"] < high:
+                break
+            low = high
+        span = f"未滿 {high} 元" if not low else f"{low:,} 元以上" if high == math.inf else f"{low:,}～未滿 {high:,} 元"
+    else:
+        tick, span = TICKS.get(row["code"]), ""
+        if not tick or not row["mult"]:
+            return {}
+    return {"tick": tick, "tickAmt": round(tick * row["mult"], 4), **({"tickSpan": span} if span else {})}
 
 
 def fetch(url):
@@ -330,6 +367,21 @@ def build(log=print):
             r["dec"] = decimals(r["code"], r["price"])
         elif r["kind"] == "期貨" and not r["mult"] and r["cat"] != "利率":
             errors.append(f"「{r['name']}」是新商品，尚未設定每點價值，無法計算補保證金價位")
+
+    for r in rows:
+        r.update(tick_info(r))
+        if r["kind"] == "期貨":
+            if r["code"] in TICKS or r["cat"] in ("個股期貨", "ETF期貨") or r["name"] in NOT_DIRECT:
+                why = NOT_DIRECT.get(r["code"] or r["name"], "")
+                # 期貨行情有抓到，卻獨缺這檔：可能暫停交易
+                if not why and quotes and r["code"] not in quotes:
+                    why = "目前沒有期貨報價，可能暫停交易"
+            else:
+                errors.append(f"「{r['name']}」是新商品，尚未設定跳動點")
+                why = ""
+            r["direct"] = not why
+            if why:
+                r["why"] = why
 
     if len(rows) < 100:
         raise RuntimeError(f"資料筆數異常（只有 {len(rows)} 筆），不覆蓋舊資料")
